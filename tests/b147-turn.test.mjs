@@ -46,7 +46,7 @@ test('delegating a nickname cannot become a literal name',()=>{
 
 test('declining a true name offers a callsign, but does not permit an exit',()=>{
  const p=turnPlan({...freshTurnState(),stage:'name',nameAsked:true},[b('怎么称呼你？'),op('不想说')]);
- assert.ok(p.allowed.includes('nudge'));assert.ok(!p.allowed.includes('end'));assert.ok(!p.allowed.includes('set_alias'));
+ assert.ok(p.allowed.includes('nudge'));assert.ok(p.allowed.includes('set_alias'));assert.ok(!p.allowed.includes('end'));
 });
 
 test('after naming, an unresolved question still blocks farewell',()=>{
@@ -135,4 +135,19 @@ test('persona profile slot and session memory export support downstream game han
  assert.equal(memory.transcript.length,6);
  assert.match(memory.summary,/路过的向导/);
  assert.match(memory.summary,/向导/);
+});
+
+test('refusal slang like 就不 cannot become a callsign; after one nudge set_alias unlocks and farewell mentions signal attenuation',()=>{
+ const st={...freshTurnState(),stage:'name',nameAsked:true,nudges:1};
+ const p=turnPlan(st,[b('真不给个正经代号？'),op('就不')]);
+ assert.equal(p.kind,'name_refusal');
+ assert.ok(p.allowed.includes('set_alias'));
+ assert.equal(readModelTurn({advance:'set_alias',messages:['行，那就叫就不。'],label:'就不'},p),null);
+ const okAlias=readModelTurn({advance:'set_alias',messages:['行，那我记你作「不记账」。.'],label:'不记账'},p);
+ assert.equal(okAlias.identity.name,'不记账');
+ assert.deepEqual(okAlias.messages,['行，那我记你作「不记账」。']);
+
+ const fwPlan=turnPlan({stage:'farewell',nameAsked:true,nudges:1,identity:{name:'不记账',source:'nickname'}},[b('记住了。'),op('。')]);
+ assert.match(buildTurnPrompt(fwPlan),/信号开始衰减/);
+ assert.match(buildTurnPrompt(fwPlan),/哨兵B147/);
 });
