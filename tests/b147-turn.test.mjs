@@ -148,7 +148,7 @@ test('refusal slang like 就不 cannot become a callsign; after one nudge set_al
  assert.deepEqual(okAlias.messages,['行，那我记你作「不记账」']);
 
  const fwPlan=turnPlan({stage:'farewell',nameAsked:true,nudges:1,identity:{name:'不记账',source:'nickname'}},[b('记住了。'),op('。')]);
- assert.match(buildTurnPrompt(fwPlan),/信号开始衰减/);
+ assert.match(buildTurnPrompt(fwPlan),/信号衰减/);
  assert.match(buildTurnPrompt(fwPlan),/哨兵B147/);
 });
 

@@ -1,6 +1,6 @@
-import { createConnection } from './connection.mjs?v=b147-dialogue-v5.5.5';
-import { transcriptWindow } from './b147-voice.mjs?v=b147-dialogue-v5.5.5';
-import { freshTurnState, validTurnState, turnPlan, buildTurnPrompt, readModelTurn, applyModelTurn, isReplyRevision, replyRevisionNote, exportSessionMemory } from './b147-turn.mjs?v=b147-dialogue-v5.5.5';
+import { createConnection } from './connection.mjs?v=b147-dialogue-v5.5.6';
+import { transcriptWindow } from './b147-voice.mjs?v=b147-dialogue-v5.5.6';
+import { freshTurnState, validTurnState, turnPlan, buildTurnPrompt, readModelTurn, applyModelTurn, isReplyRevision, replyRevisionNote, exportSessionMemory } from './b147-turn.mjs?v=b147-dialogue-v5.5.6';
 const onPreviewPage=(location.pathname ?? '/model-preview/').split('/').includes('model-preview');
 
 // ==================== 配置 ====================
@@ -548,7 +548,7 @@ async function showDialogueEnd(openAutomatically = true) {
                     // The entire lead is from the model; only the actual code is appended.
                     const code=state.connectionCode;
                     const lead=state.closingLead;
-                    const line=/^[A-Z]{2}\d{4}$/.test(code) ? lead.replace(/[。！：:\s]+$/u,'')+'：'+code : lead;
+                    const line=/^[A-Z]{2}\d{4}$/.test(code) ? lead.replace(/[。！!，,、；;：:…—\-\s]+$/u,'')+'：'+code : lead;
                     state.conversationHistory.push({role:'sentinel',text:line});
                     messageQueue.add(line,false);
                     persistence.save();
