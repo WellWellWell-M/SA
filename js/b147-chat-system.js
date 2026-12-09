@@ -316,7 +316,7 @@ function enableUserInput() {
 function disableUserInput() {
     state.userInputEnabled = false;
     elements.userInput.disabled = true;
-    elements.userInput.placeholder = 'Wait for message...';
+    elements.userInput.placeholder = 'Awaiting Transmission...';
     elements.sendBtn.disabled = true;
     const inputArea = document.querySelector('.terminal-input-area');
     if (inputArea) inputArea.classList.remove('input-active');
