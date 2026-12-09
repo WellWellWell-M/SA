@@ -117,7 +117,7 @@ const REVISION_NOTES = Object.freeze({
     unrecorded_snow:'如果对白里开口要雪，就把推进项标为 ask_snow；只答问题就别塞雪花请求。',
     healing_scene:'没有交代看到雪花的地方。若这一轮说了治愈，要说明是在向导的精神图景中看到。',
     healing_sight:'没有说明是你直接看见的。若解释治愈，要写清 B147 亲眼在精神图景里看到这片雪花。',
-    healing_snow:'没有说清看到的是一片雪花。不要把它换成灯、白光或收到实物。',
+    healing_snow:'没有说清看到的是刚才请求的雪，或者把它说成没看见。可以用自己的措辞，不要变成灯、白光或收到实物。',
     healing_invented_lore:'去掉窥看、开门、闯入之类的解释。意象随对方的回复通过连接传来，不是主动送来的。',
     name_question:'没有真的询问称呼。不要把没问出口的事记成已问。',
     invalid_label:'称呼无效或没有在对白里说出来，别把玩家的整句回话当真名。',
@@ -158,7 +158,10 @@ export function readModelTurn(value,plan,report=()=>{}) {
     if(a==='heal'||a==='heal_ask') {
         if(!/精神图景/u.test(text)) return invalid('healing_scene');
         if(!/(?:直接)?(?:看见|看到|瞥见|望见|瞧见|见到|看到了|看得见)|(?:雪花|一片雪).{0,12}(?:在我眼前|映出来)/u.test(text)) return invalid('healing_sight');
-        if(!/雪花|一片雪/u.test(text)) return invalid('healing_snow');
+        // Referencing the snow the request introduced is enough; it need not be
+        // repeated as the exact noun “雪花”. A denial is not confirmation.
+        if(!/雪/u.test(text) ||
+            /(?:没(?:有)?|未|不曾)(?:能|直接|再)?(?:看见|看到|瞥见|望见|瞧见|见到).{0,7}雪/u.test(text)) return invalid('healing_snow');
         if(/图景.{0,6}(?:没关严|敞开|开着)|偷看|偷读|窥探|白蹭|闯进/u.test(text)) return invalid('healing_invented_lore');
     }
     const gentleFollowup=a==='nudge' && plan.state.nameAsked && /很想知道|想知道|想记住你|真的不给|再问一句/u.test(text);
