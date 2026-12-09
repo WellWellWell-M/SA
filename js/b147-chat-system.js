@@ -1,6 +1,6 @@
-import { createConnection } from './connection.mjs?v=b147-dialogue-v5.5.2';
-import { transcriptWindow } from './b147-voice.mjs?v=b147-dialogue-v5.5.2';
-import { freshTurnState, validTurnState, turnPlan, buildTurnPrompt, readModelTurn, applyModelTurn, isReplyRevision, replyRevisionNote, exportSessionMemory } from './b147-turn.mjs?v=b147-dialogue-v5.5.2';
+import { createConnection } from './connection.mjs?v=b147-dialogue-v5.5.3';
+import { transcriptWindow } from './b147-voice.mjs?v=b147-dialogue-v5.5.3';
+import { freshTurnState, validTurnState, turnPlan, buildTurnPrompt, readModelTurn, applyModelTurn, isReplyRevision, replyRevisionNote, exportSessionMemory } from './b147-turn.mjs?v=b147-dialogue-v5.5.3';
 const onPreviewPage=(location.pathname ?? '/model-preview/').split('/').includes('model-preview');
 
 // ==================== 配置 ====================
@@ -387,10 +387,9 @@ function showTurnRetry(reason, returnFocus) {
     row.className = 'dialogue-end-container';
     const status = document.createElement('p');
     status.setAttribute('role','status');
-    status.textContent = reason === 'budget' ? '模型回复额度暂已用完。'
-        : reason === 'rate' ? '发送太频繁，等一会儿再重试。你的话还在。'
-        : reason === 'draft' ? 'B147 这次没组织好回复。你的话还在，可以重试。'
-        : '模型这次没回过来。你的话还在，可以重试。';
+    status.textContent = reason === 'budget' ? '当前连接额度暂已用完。'
+        : reason === 'rate' ? '信号频道拥挤，稍等片刻再重试。你的话还在。'
+        : 'B147信号暂时中断。你的话还在，可以重试。';
     const retry = document.createElement('button');
     retry.type = 'button';
     retry.className = 'restart-btn';
