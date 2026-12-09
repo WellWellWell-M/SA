@@ -1,5 +1,5 @@
-import { createConnection, helpAt, introducedName, rememberName, planConnection, nameQuestion, SNOW_REVEAL, NAME_QUESTION, MAX_CONNECTION_TURNS } from './connection.mjs?v=b147-dialogue-v3';
-import { buildB147Prompt, buildStoryPrompt, dialogueContext, fallbackB147, fallbackB147Closing, fallbackStory, formatB147Closing, readB147Closing, readB147Reply, transcriptWindow } from './b147-voice.mjs?v=b147-dialogue-v3';
+import { createConnection, helpAt, introducedName, rememberName, planConnection, nameQuestion, SNOW_REQUEST, HEAL_NOTICE, SNOW_REVEAL, NAME_QUESTION, MAX_CONNECTION_TURNS } from './connection.mjs?v=b147-dialogue-v4';
+import { buildB147Prompt, buildStoryPrompt, dialogueContext, fallbackB147, fallbackB147Closing, fallbackStory, formatB147Closing, readB147Closing, readB147Reply, transcriptWindow } from './b147-voice.mjs?v=b147-dialogue-v4';
 
 // ==================== 配置 ====================
 
@@ -15,7 +15,7 @@ const CONFIG = {
         { text: "哨兵B147，请求与向导连接。", instant: true, delay: 0 },
         { text: "重复：哨兵B147，请求与向导连接。", delay: 2000 },
         { text: "……有人吗？", delay: 2000 },
-        { text: "向导，能给我一片雪花吗？", delay: 2000 }
+        { text: "有人的话，回我一句。", delay: 2000 }
     ],
 
     persistence: {
@@ -439,30 +439,45 @@ async function playStoryTurn(returnFocus) {
         state.conversationHistory.push({ role: 'sentinel', text });
         messageQueue.add(text, false);
     };
-    loadingIndicator.show();
-    const replyTask = getReplies(flow.end ? 4 : flow.reveal ? 1 : 3, flow.name, flow.story);
-    if (flow.end) {
-        state.identity = flow.identity;
-        state.connectionTicket = createConnection(flow.identity, state.conversationHistory, 2);
-        state.dialogueEnded = true;
-        const codeTask = issueConnectionCode().catch(() => null);
-        loadingIndicator.hide();
-        if (flow.reveal) queue(SNOW_REVEAL);
-        if (flow.identity.source === 'nickname' && flow.identity.name !== '向导') {
-            queue(`那我记你作「${flow.identity.name}」。`);
+    if (flow.requestSnow) {
+        // The request is shown only after a real operator response.
+        queue('……听见了。');
+        queue(SNOW_REQUEST);
+    } else {
+        // Capture the last user message before inserting the guaranteed story lines.
+        const needsReply = flow.wantsToChat || (!flow.reveal && !flow.askName && !flow.retryName);
+        const replyTask = needsReply || flow.end ? getReplies(flow.end ? 4 : flow.reveal ? 1 : 3, flow.name, flow.story) : null;
+        if (flow.reveal) {
+            queue(HEAL_NOTICE);
+            queue(SNOW_REVEAL);
         }
-        await waitForQueueEmpty();
-        persistence.save();
-        await showDialogueEnd(true, replyTask, codeTask);
-        return;
+        if (flow.end) {
+            state.identity = flow.identity;
+            state.connectionTicket = createConnection(flow.identity, state.conversationHistory, 2);
+            state.dialogueEnded = true;
+            const codeTask = issueConnectionCode().catch(() => null);
+            if (flow.identity.source === 'nickname' && flow.identity.name !== '向导') {
+                queue(`那我记你作「${flow.identity.name}」。`);
+            }
+            await waitForQueueEmpty();
+            persistence.save();
+            await showDialogueEnd(true, replyTask, codeTask);
+            return;
+        }
+        // Quiet turn: advance the name beat instead of filling the silence.
+        if (replyTask) {
+            if (flow.reveal) await waitForQueueEmpty();
+            loadingIndicator.show();
+            const lines = await replyTask;
+            loadingIndicator.hide();
+            const usable = lines.filter(line => !nameQuestion(line) &&
+                !(flow.reveal && /精神图景.{0,10}雪花|手指.{0,5}(?:弯|动|握)/u.test(line)));
+            usable.slice(0, flow.reveal || flow.askName || flow.retryName ? 1 : 2).forEach(queue);
+            if (!flow.reveal && !flow.askName && !flow.retryName && !usable.length) queue(fallbackStory(flow.story, state.conversationHistory)[0]);
+        }
+        if (flow.askName) queue(NAME_QUESTION);
+        if (flow.retryName) queue(flow.retryName);
     }
-    const lines = await replyTask;
-    loadingIndicator.hide();
-    if (flow.reveal) queue(SNOW_REVEAL);
-    const usable = lines.filter(line => !nameQuestion(line) && !(flow.reveal && /精神图景.{0,10}雪花/u.test(line)));
-    usable.slice(0, flow.reveal || flow.askName ? 1 : 2).forEach(queue);
-    if (flow.askName) queue(NAME_QUESTION);
-    if (!flow.reveal && !flow.askName && !usable.length) queue(fallbackStory(flow.story, state.conversationHistory)[0]);
     await waitForQueueEmpty();
     persistence.save();
     enableUserInput();

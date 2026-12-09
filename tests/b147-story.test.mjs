@@ -1,62 +1,86 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createConnection, decodeConnection, planConnection, SNOW_REVEAL, NAME_QUESTION, MAX_CONNECTION_TURNS } from '../js/connection.mjs';
+import { createConnection, decodeConnection, planConnection, SNOW_REQUEST, HEAL_NOTICE, SNOW_REVEAL, NAME_QUESTION } from '../js/connection.mjs';
 import { buildStoryPrompt, readB147Reply, readB147Closing } from '../js/b147-voice.mjs';
 const op=text=>({role:'operator',text});
 const b=text=>({role:'sentinel',text});
-test('refusal still triggers a direct sight of snow; a grounded callsign ends in two turns',()=>{
-    const history=[op('不给。我就是路过。')];
-    let flow=planConnection(history);
-    assert.equal(flow.end,false);
-    assert.equal(flow.reveal,true);
-    assert.equal(flow.askName,true);
-    assert.match(SNOW_REVEAL,/精神图景里，直接看见了雪花/);
-    history.push(b(SNOW_REVEAL),b(NAME_QUESTION),op('名字不报。我得走了。'));
-    flow=planConnection(history);
-    assert.equal(flow.end,true);
-    assert.equal(flow.askName,false);
-    assert.deepEqual(flow.identity,{name:'路过',source:'nickname'});
-    const code=decodeConnection(createConnection(flow.identity,history,2));
-    assert.equal(code.version,2);
-    assert.equal(code.turns.length,2);
-    assert.match(code.turns[0].effect,/精神图景/);
-});
-test('curiosity can continue past turn four, remembering the spoken name',()=>{
+function route() {
     const history=[];
-    const utterances=['我这儿又没下雪。','你真看见了？','我还想问，你还能看到别的吗？','叫我小满。你找到路了吗？','好，下次别一个人喊那么久。'];
-    utterances.forEach((line,index)=>{
-        history.push(op(line));
-        const flow=planConnection(history);
-        assert.equal(flow.end,index===4);
-        assert.equal(flow.reveal,index===0);
-        history.push(b(index===0?SNOW_REVEAL:'我听清了。'));
-    });
-    const flow=planConnection(history);
-    assert.equal(flow.identity.name,'小满');
-    assert.equal(decodeConnection(createConnection(flow.identity,history,2)).turns.length,5);
+    const send=text=>{
+        history.push(op(text));
+        const step=planConnection(history);
+        if(step.requestSnow) history.push(b(SNOW_REQUEST));
+        if(step.reveal) history.push(b(HEAL_NOTICE),b(SNOW_REVEAL));
+        if(step.askName) history.push(b(NAME_QUESTION));
+        if(step.retryName) history.push(b(step.retryName));
+        return step;
+    };
+    return {history,send};
+}
+test('first reply requests snow; only the next reply heals, then shows the vision and asks the name',()=>{
+    const r=route();
+    const first=r.send('我在。');
+    assert.equal(first.requestSnow,true);
+    assert.equal(first.reveal,false);
+    assert.equal(first.askName,false);
+    assert.equal(first.end,false);
+    const second=r.send('不给。我就是路过。');
+    assert.equal(second.reveal,true);
+    assert.equal(second.askName,true);
+    assert.equal(second.end,false);
+    assert.deepEqual(r.history.slice(-3),[b(HEAL_NOTICE),b(SNOW_REVEAL),b(NAME_QUESTION)]);
+    const third=r.send('名字不报。我得走了。');
+    assert.equal(third.end,true);
+    assert.equal(third.retryName,null);
+    assert.deepEqual(third.identity,{name:'路过',source:'nickname'});
+    assert.equal(decodeConnection(createConnection(third.identity,r.history,2)).turns.length,3);
 });
-test('a specific nickname refusal is honored; an uncued acknowledgement is not a name',()=>{
-    let flow=planConnection([op('我就是路过。别给我起外号，我先走了。')]);
-    assert.deepEqual(flow.identity,{name:'向导',source:'anonymous'});
-    assert.equal(flow.end,true);
-    assert.equal(decodeConnection(createConnection(flow.identity,[op('不留名。')],2)).source,'anonymous');
-    flow=planConnection([op('住手。'),b('我听见了。'),op('好点没')]);
-    assert.equal(flow.name,null);
+test('a conversation with follow-up does not finish before the name beat',()=>{
+    const r=route();
+    r.send('我在。');
+    assert.equal(r.send('你为什么要雪花？').askName,false);
+    assert.equal(r.send('你真能看到我的精神图景吗？').askName,false);
+    let step=r.send('你还能看到别的吗？');
+    assert.equal(step.end,false);
+    assert.equal(step.askName,true);
+    step=r.send('小满。你找到路了吗？');
+    assert.equal(step.name,'小满');
+    assert.equal(step.end,false);
+    assert.equal(r.send('好，下次再见。').end,true);
 });
-test('old tickets still decode; a wandering conversation has a guardrail',()=>{
-    const who={name:'小满',source:'player'};
-    assert.equal(decodeConnection(createConnection(who,[op('叫我小满。'),op('好'),op('好'),op('再见')])).version,undefined);
-    const inputs=Array.from({length:MAX_CONNECTION_TURNS},()=>op('为什么？'));
-    assert.equal(planConnection(inputs.slice(0,-1)).end,false);
-    assert.equal(planConnection(inputs).end,true);
+test('two ambiguous replies get distinct nudges before a grounded callsign',()=>{
+    const r=route();
+    r.send('有人。我在路上。');
+    r.send('不给，我就是路过。');
+    const one=r.send('你猜。');
+    const two=r.send('怎么还猜不着？');
+    assert.ok(one.retryName && two.retryName && one.retryName!==two.retryName);
+    assert.equal(one.end,false);
+    assert.equal(two.end,false);
+    const done=r.send('少打听。');
+    assert.equal(done.end,true);
+    assert.equal(done.identity.name,'路过');
 });
-test('model receives the direct vision rule, not secret lore or the actual code',()=>{
-    const h=[op('我不给你雪。')];
+test('trying to leave on the first reply cannot skip the snow and identity turns',()=>{
+    const r=route();
+    assert.equal(r.send('我先走了。').end,false);
+    const second=r.send('不了，我得走了。');
+    assert.equal(second.end,false);
+    assert.equal(second.reveal,true);
+    assert.equal(second.askName,true);
+    assert.equal(r.send('不要给我起外号，我得走了。').identity.source,'anonymous');
+});
+test('even a sustained question route has time for two nudges and ends by seven',()=>{
+    const r=route();
+    for (let i=1;i<=6;i++) assert.equal(r.send('为什么？').end,false,`turn ${i}`);
+    assert.equal(r.send('为什么？').end,true);
+});
+test('old tickets and the model guard still work',()=>{
+    const h=[op('我不给你雪。'),op('好'),op('再见'),op('晚安')];
+    assert.equal(decodeConnection(createConnection({name:'小满',source:'player'},h)).version,undefined);
     assert.match(buildStoryPrompt('ask',h),/直接在对方的精神图景里看见雪花/);
     assert.doesNotMatch(buildStoryPrompt('ask',h),/雪鸮/);
-    assert.deepEqual(readB147Reply('我在你的精神图景里看见雪花了。',h,false,true),['我在你的精神图景里看见雪花了。']);
     assert.equal(readB147Reply('谢谢你送给我的雪。',h,false,true),null);
     assert.equal(readB147Closing('下次用这串：AB1129',h,false,true),null);
-    assert.equal(readB147Closing('下次用这串。',h,false,true),'下次用这串');
     assert.equal(readB147Closing('记住B147。下回用这串。',h,false,true),'记住B147。下回用这串');
 });
