@@ -11,10 +11,10 @@ const reply={messages:['好，不用递给我。','手能动了。我是在你�
 const src=readFileSync(new URL('../js/b147-chat-system.js',import.meta.url),'utf8');
 const begin=src.indexOf('async function fetchModelTurn(');
 const end=src.indexOf('let retryRow',begin);
-function fetchHarness(results) {
+function fetchHarness(results,onPreviewPage=true) {
  const calls=[];
- const context={Date,URL,AbortSignal,location:{origin:'https://wellwellwell-m.github.io'},
-  document:{querySelector:()=>({content:'https://fixture.invalid/reply'})},state:{turnState:state},
+ const context={Date,URL,AbortSignal,location:{origin:'https://wellwellwell-m.github.io',pathname:'/SA/model-preview/'},
+  document:{querySelector:()=>({content:'https://fixture.invalid/reply'})},state:{turnState:state},onPreviewPage,
   transcriptWindow,readModelTurn,buildTurnPrompt,isReplyRevision,replyRevisionNote,
   fetch:async (_url,options)=>{calls.push(JSON.parse(options.body));return results.shift();}};
  vm.createContext(context);vm.runInContext(src.slice(begin,end),context);
@@ -58,4 +58,11 @@ test('healing validates equivalent meaning, not repeating the exact noun',()=>{
  assert.ok(sample(['不用递过来。雪就在你的精神图景里，我直接看见了。','手现在能动了。']));
  assert.equal(sample(['我没看到你精神图景里的雪。']),null);
  assert.equal(sample(['我在你精神图景里看见一盏灯。']),null);
+});
+
+test('public browser does not multiply the retries already performed by the server',async()=>{
+ const run=fetchHarness([Response.json({error:'invalid_dialogue',reason:'healing_sight'},{status:502})],false);
+ await assert.rejects(run.send(),/draft/);
+ assert.equal(run.calls.length,1);
+ assert.equal(run.calls[0].lane,'public');
 });

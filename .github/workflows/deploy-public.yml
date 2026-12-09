@@ -36,17 +36,12 @@ jobs:
           cp assets/audio/SA.mp3 _site/assets/audio/
           cp assets/images/{apple-touch-icon,favicon-16x16,favicon-32x32}.png _site/assets/images/
 
-          # Keep the existing entry point intact while the model-only dialogue is trialed.
-          stable=de453f9003b7e6ea1225a1981ababe018ece96f1
-          git show "$stable:index-public.html" > _site/index.html
-          for file in b147-chat-system.js connection.mjs b147-voice.mjs; do
-            git show "$stable:js/$file" > "_site/js/$file"
-          done
-
+          cp index-public.html _site/index.html
+          cp js/b147-chat-system.js js/{connection,b147-voice,b147-turn}.mjs _site/js/
           mkdir -p _site/model-preview/js
           cp index-public.html _site/model-preview/index.html
           cp -R _site/css _site/assets _site/model-preview/
-          cp js/{config,background,b147-chat-system}.js js/{connection,b147-voice,b147-turn}.mjs _site/model-preview/js/
+          cp _site/js/* _site/model-preview/js/
       - uses: actions/upload-pages-artifact@v3
         with:
           path: _site

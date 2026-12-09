@@ -75,3 +75,10 @@ test('the same refusal routes by what B147 last asked for',()=>{
  assert.ok(!snow.allowed.includes('nudge')&&!snow.allowed.includes('set_alias'));
  assert.ok(readModelTurn({advance:'heal',messages:['不给也没关系。我直接在你的精神图景里瞥见了一片雪。'],label:''},snow));
 });
+
+test('an explicit desire to continue blocks farewell, even without a question mark',()=>{
+ const state={...freshTurnState(),stage:'farewell',identity:{name:'回声',source:'nickname'}};
+ for(const player of ['等等，我还有事要跟你说。','我还想聊。','先别挂。']) {
+  assert.deepEqual(turnPlan(state,[b('回声。'),op(player)]).allowed,['hold']);
+ }
+});

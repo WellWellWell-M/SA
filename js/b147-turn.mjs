@@ -8,6 +8,7 @@ const confused = /^(?:[?？!！\s]+|什么鬼[。!！?？]*|什么(?:意思|情�
 const softNameRefusal = /^(?:不给|不(?=[。！!，,；;？? ]|$)|不告诉(?:你)?|不说|不留|我只(?:是|不过是)路过|我只是(?:个)?过路的)(?:[。！!，,；;？? ]|$)/u;
 const guide = /向导(?:是什么|是啥|是什么意思|是干嘛|是做什么|指谁)|(?:什么叫|什么是)向导/u;
 const question = /[?？]|(?:什么|怎么|为什么|为啥|哪(?:里|儿|边|个)|谁|几(?:时|点))|(?:吗|么)[。！!]?$|(?:你)?(?:再说|说说|再讲)/u;
+const continues = /等等|别挂|先别(?:走|断|挂)|别(?:走|断开)|(?:我)?还想(?:聊|问|说|听)|我还有(?:话|事)|(?:我)?还没说完|再聊(?:一下|几句|会儿)?|聊下去/u;
 const leaving = /(?:^|[。！，,；])(?:我)?(?:得|该|要|先)走了|下次再(?:聊|见)|先(?:挂|断)了|再见|别聊了/u;
 const snowRefusal = /^(?:不(?=[。！!，,；;？?\s]|$)|不给|不送|不要|不想给|没有雪|没雪)/u;
 const noAlias = /(?:别|不要|不用)给我起(?:任何)?(?:名字|外号|代号)|不(?:要|留)(?:任何)?代号/u;
@@ -45,7 +46,7 @@ export function turnPlan(state, history) {
     const namingRefusal = state.stage==='name' && state.nameAsked && softNameRefusal.test(last);
     const refusingSnow = state.stage==='heal' && snowRefusal.test(last);
     const kind = repair.test(last) ? 'repair' : confused.test(last) ? 'confused'
-        : guide.test(last) ? 'guide' : leaving.test(last) ? 'leave'
+        : guide.test(last) ? 'guide' : continues.test(last) ? 'continue_talking' : leaving.test(last) ? 'leave'
         : noAlias.test(last) ? 'no_alias' : namingRefusal ? 'name_refusal' : refusingSnow ? 'snow_refusal' : noName.test(last) ? 'decline'
         : delegate.test(last) ? 'delegate' : question.test(last) ? 'question' : 'normal';
     const replyToName = history.at(-2)?.role === 'sentinel' && nameCue.test(history.at(-2).text);
@@ -60,7 +61,7 @@ export function turnPlan(state, history) {
         }
     }
     const allowed=['hold'];
-    const activeQuestion=['guide','question','confused','repair'].includes(kind);
+    const activeQuestion=['guide','question','confused','repair','continue_talking'].includes(kind);
     const responds = kind !== 'repair' && kind !== 'confused';
     if (state.stage==='snow' && responds && kind!=='leave') allowed.push('ask_snow');
     if (state.stage==='heal' && kind!=='repair') {
@@ -98,6 +99,7 @@ export function buildTurnPrompt(plan) {
         state.identity ? '已确认称呼：'+JSON.stringify(state.identity.name) : '',
         kind==='repair' && askedEarlier ? '对方指出你漏答。先补上一句没答的问题：'+JSON.stringify(askedEarlier.slice(0,180)) : '',
         kind==='confused' ? '对方没跟上。先说清楚一句，别继续塞别的话题。' : '',
+        kind==='continue_talking' ? '对方明确还想说话。接住这句，不告别、不发码。' : '',
         state.stage==='name' ? (state.nameAsked ? '你已经问过称呼。对方不肯给真名，就只聊代号，不重复逼问。' : '还没问过称呼。对方没有主动给出、不在追问别的时，就主动问。') : '',
         kind==='snow_refusal' ? '上一轮求的是雪。这句拒绝的是送雪，不是拒绝继续对话。先坦然接住，也别揶揄他的拒绝或说「但不给也来不及了」。精神连接已经传来雪花意象。他不是主动送你，也没欠你什么；自然说出你看到和好转的事实。' : '',
         kind==='name_refusal' ? '你上一轮问的是名字，所以「不给」是在拒绝留名，不是在谈雪。先接住拒绝，然后二选一：轻问一次（可以只说你确实很想知道），或顺着刚才聊过的具体话定一个克制的代号。对方说只是路过，就可以叫路过的向导。不要把整句玩家输入照抄成真名。只选一种。' : '',
