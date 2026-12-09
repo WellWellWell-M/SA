@@ -229,7 +229,13 @@
  * 命令输入框
  * 用户输入命令的文本框
  */
+.command-input:disabled::placeholder {
+    color: var(--gray);
+    opacity: 1;
+}
+
 .command-input {
+    min-width: 0;
     flex-grow: 1;
     /* 占据剩余空间 */
     background: transparent;
@@ -765,15 +771,14 @@
 
 .connection-dialog {
     box-sizing: border-box;
-    width: min(25rem, calc(100% - 2rem));
+    width: min(27rem, calc(100% - 2rem));
     margin: auto;
-    padding: 1rem;
-    background: #080d0a;
+    padding: 0 1.25rem 1.25rem;
+    background: var(--surface);
     color: var(--primary);
-    border: 1px solid var(--primary);
-    border-radius: 0.25rem;
-    box-shadow: 0 0 2rem var(--primary-dim), inset 0 0 1rem var(--primary-dim);
-    font-family: ui-monospace, monospace;
+    border: 1px solid var(--primary-dim);
+    border-top: 2px solid var(--primary);
+    box-shadow: 0 1.25rem 4rem rgb(0 0 0 / 80%), 0 0 2rem var(--primary-dim);
 }
 
 .connection-dialog::backdrop {
@@ -784,34 +789,43 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 0.55rem;
+    gap: 0.75rem;
 }
 
 .connection-header {
-    border-bottom: 1px solid var(--primary-dim);
-    padding-bottom: 0.45rem;
+    min-height: 3.5rem;
+    border-bottom: 1px dashed var(--primary-dim);
 }
 
 .connection-header h2 {
     margin: 0;
-    font-size: 0.8rem;
-    letter-spacing: 0.16em;
+    color: var(--primary);
+    font-size: 0.75rem;
+    font-weight: 600;
+    letter-spacing: 0.12em;
+}
+
+.connection-header h2 span {
+    margin-right: 0.4rem;
+    color: var(--accent);
 }
 
 .connection-value {
-    margin-top: 0.8rem;
-    padding: 0.4rem 0.6rem 0.4rem 0.8rem;
-    background: #101b13;
+    margin-top: 1rem;
+    padding: 0.65rem 0.7rem 0.65rem 0.9rem;
+    background: var(--bg);
     border-left: 2px solid var(--primary);
+    border-bottom: 1px solid var(--primary-dim);
 }
 
 .connection-value code {
     min-width: 0;
     overflow-wrap: anywhere;
-    font-size: clamp(1.15rem, 8vw, 2rem);
+    font-family: inherit;
+    font-size: clamp(1.3rem, 7vw, 2.2rem);
     font-weight: 700;
     font-variant-numeric: tabular-nums;
-    letter-spacing: 0.15em;
+    letter-spacing: 0.12em;
     user-select: all;
 }
 
@@ -825,11 +839,17 @@
     border: 1px solid transparent;
     color: var(--primary);
     cursor: pointer;
-    font-size: 1.35rem;
+    font: inherit;
+    font-size: 1.25rem;
+}
+
+.connection-value .connection-icon {
+    border-color: var(--primary-dim);
 }
 
 .connection-icon:hover, .connection-icon:focus-visible {
     border-color: var(--primary);
+    background: var(--primary-dim);
     outline-offset: 2px;
 }
 
@@ -847,7 +867,7 @@
     inset: 0.16rem -0.24rem -0.24rem 0.16rem;
     border: 1px solid currentColor;
     border-radius: 0.12rem;
-    background: #101b13;
+    background: var(--bg);
 }
 
 .is-copied .connection-copy {

@@ -307,6 +307,7 @@ function waitForQueueEmpty() {
 function enableUserInput() {
     state.userInputEnabled = true;
     elements.userInput.disabled = false;
+    elements.userInput.placeholder = 'Inject Command Protocol...';
     elements.sendBtn.disabled = false;
     const inputArea = document.querySelector('.terminal-input-area');
     if (inputArea) inputArea.classList.add('input-active');
@@ -315,6 +316,7 @@ function enableUserInput() {
 function disableUserInput() {
     state.userInputEnabled = false;
     elements.userInput.disabled = true;
+    elements.userInput.placeholder = 'Wait for message...';
     elements.sendBtn.disabled = true;
     const inputArea = document.querySelector('.terminal-input-area');
     if (inputArea) inputArea.classList.remove('input-active');
@@ -537,11 +539,11 @@ async function issueConnectionCode() {
 
 function openCodeDialog(trigger) {
     const dialog = document.createElement('dialog');
-    dialog.className = 'connection-dialog';
+    dialog.className = 'connection-dialog mono';
     dialog.setAttribute('aria-labelledby', 'connection-title');
     dialog.innerHTML = `
         <div class="connection-header">
-            <h2 id="connection-title">CONNECTION CODE</h2>
+            <h2 id="connection-title"><span aria-hidden="true">//</span> CONNECTION CODE</h2>
             <form method="dialog"><button class="connection-icon" aria-label="Close">×</button></form>
         </div>
         <div class="connection-value">

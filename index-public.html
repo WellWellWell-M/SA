@@ -62,7 +62,7 @@
     <link rel="stylesheet" href="css/variables.css"> <!-- CSS 变量和主题配置 -->
     <link rel="stylesheet" href="css/base.css"> <!-- 基础样式 -->
     <link rel="stylesheet" href="css/animations.css"> <!-- 动画效果 -->
-    <link rel="stylesheet" href="css/components.css?v=connection-dialog"> <!-- 组件样式 -->
+    <link rel="stylesheet" href="css/components.css?v=terminal-uplink"> <!-- 组件样式 -->
 
     <!-- 
         网站图标（Favicon）
@@ -208,7 +208,7 @@
                     终端输入区域
                     用户在这里输入命令并发送
                 -->
-                <form id="chatForm" class="terminal-input-area mt-6">
+                <form id="chatForm" autocomplete="off" class="terminal-input-area mt-6">
                     <!-- 终端提示符 -->
                     <span class="input-prompt">GUIDE@STATION:~$</span>
 
@@ -218,7 +218,7 @@
                         placeholder：输入框为空时显示的提示文字
                         aria-label：无障碍标签，帮助屏幕阅读器理解这个元素
                     -->
-                    <input type="text" id="userInput" class="command-input" placeholder="Inject Command Protocol..."
+                    <input type="text" id="userInput" name="b147Transmission" autocomplete="off" class="command-input" placeholder="Wait for message..."
                         aria-label="Command input" maxlength="300" enterkeyhint="send" required disabled>
 
                     <!-- 执行按钮：点击后发送消息 -->
@@ -389,7 +389,7 @@
         放在 body 结束前，确保 DOM 元素已经加载完成
     -->
     <script src="js/background.js"></script> <!-- 背景动画脚本 -->
-    <script type="module" src="js/b147-chat-system.js?v=b147-voice"></script> <!-- B147 AI 聊天系统 -->
+    <script type="module" src="js/b147-chat-system.js?v=terminal-uplink"></script> <!-- B147 AI 聊天系统 -->
 </body>
 
 </html>
