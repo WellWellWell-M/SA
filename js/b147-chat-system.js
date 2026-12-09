@@ -1,4 +1,4 @@
-import { createConnection, helpAt, rememberName } from './connection.mjs';
+import { createConnection, helpAt, introducedName, rememberName } from './connection.mjs?v=b147-voice';
 
 // ==================== 配置 ====================
 
@@ -422,44 +422,50 @@ const PHASE_INSTRUCTIONS = {
     }
 };
 
-async function getReplies(phase) {
+async function getReplies(phase, givenName) {
     if (phase === 4) {
         return [
-            `${state.identity.name}，我记住你了。`,
+            state.identity.source === 'player'
+                ? `${state.identity.name}，我记住你了。`
+                : `那我就叫你${state.identity.name}吧。下次一叫你就知道是我。`,
             '信号开始衰减了……',
             '下次，再顺着这道信号来找我。'
         ];
     }
 
     const instructions = PHASE_INSTRUCTIONS[phase];
+    const fallback = phase === 3 && givenName
+        ? [`${givenName}。你刚才说的时候，我就记住了。`]
+        : instructions.fallback;
     const local = location.origin === 'http://127.0.0.1:8787';
     const publicEndpoint = document.querySelector('meta[name="sa-reply-endpoint"]')?.content.trim();
-    if (!local && !publicEndpoint) return instructions.fallback;
+    if (!local && !publicEndpoint) return fallback;
 
     try {
         const endpoint = local ? '/api/reply' : new URL(publicEndpoint);
         if (!local && (endpoint.protocol !== 'https:' || endpoint.username || endpoint.password)) {
-            return instructions.fallback;
+            return fallback;
         }
         const history = state.conversationHistory.slice(local ? -8 : -5);
         const payload = local
             ? { instructions: `${SYSTEM_CORE}\n\n${instructions.prompt}`, history }
-            : { phase, history };
+            : { phase, history, knowsName: Boolean(givenName) };
         const response = await fetch(endpoint, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(payload),
             redirect: 'error',
-            signal: AbortSignal.timeout(9000)
+            signal: AbortSignal.timeout(local ? 9000 : 13500)
         });
-        if (!response.ok) return instructions.fallback;
+        if (!response.ok) return fallback;
         const { reply } = await response.json();
         const messages = reply.split('|||').map(text => text.trim()).filter(Boolean).slice(0, 3);
+        if (phase === 3 && givenName && messages.some(text => /(?:告诉我|问|你)(?:[^，。？！]{0,8})(?:叫什么|的名字)|怎么称呼你|能叫你什么/u.test(text))) return fallback;
         const acceptable = messages.length && messages.every(text =>
             text.length <= 35 && !/[<>（）()]|雪鸮|死亡|濒危|精神动物/u.test(text));
-        return acceptable ? messages : instructions.fallback;
+        return acceptable ? messages : fallback;
     } catch {
-        return instructions.fallback;
+        return fallback;
     }
 }
 
@@ -483,9 +489,10 @@ async function handleSend() {
     }
 
     loadingIndicator.show();
-    const replies = await getReplies(phase);
+    const givenName = introducedName(state.conversationHistory);
+    const replies = await getReplies(phase, givenName);
     const aiMessages = [helpAt(phase), ...replies];
-    if (phase === 3 && !replies.some(text => /名字|称呼|叫你/u.test(text))) {
+    if (phase === 3 && !givenName && !replies.some(text => /名字|称呼|叫你/u.test(text))) {
         aiMessages.push('向导，我该怎么称呼你？');
     }
 
@@ -691,7 +698,7 @@ function restoreConversation() {
 // ==================== 事件监听 ====================
 
 elements.form.addEventListener('keydown', event => {
-    if (event.key === 'Enter' && event.isComposing) event.preventDefault();
+    if (event.key === 'Enter' && (event.isComposing || event.keyCode === 229)) event.preventDefault();
 });
 elements.form.addEventListener('submit', event => {
     event.preventDefault();

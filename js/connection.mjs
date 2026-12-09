@@ -22,21 +22,26 @@ function cleanName(value) {
     return null;
 }
 
-export function rememberName(history) {
+export function introducedName(history) {
     const inputs = history.filter(({ role }) => role === 'operator').map(({ text }) => text);
-    const names = inputs.map(input => {
+    return inputs.map(input => {
         if (/^(?:别叫我|别问|不想|不能|不告诉|不说|拒绝)/u.test(input.trim())) return null;
         const intro = input.match(/(?:我叫|我的名字(?:是|叫)|(?:请)?叫我|my name is\s+|call me\s+)[：:\s]*([^，。！？、,!?\n；;]+)/iu);
         return intro ? cleanName(intro[1]) : null;
-    }).filter(Boolean);
+    }).filter(Boolean).at(-1) ?? null;
+}
+
+export function rememberName(history) {
+    const givenName = introducedName(history);
+    const inputs = history.filter(({ role }) => role === 'operator').map(({ text }) => text);
     const last = inputs.at(-1)?.trim() ?? '';
     const bare = cleanName(last.replace(/[。.]$/u, ''));
     const likelyBareName = bare && (/^[\p{Script=Han}]{1,4}$/u.test(bare) ||
         /^[A-Z][a-z]+(?: [A-Z][a-z]+)?$/.test(bare)) &&
         !/^(?:嗯|好|啊|哦|喂|行|哈|在吗|你呢|随你|无所谓|你猜|算了|没事|不用|不必|不行|不告诉|为什么|不必知道|什么|走开|滚|收到|抱歉|离开|救命|我在|还好吗)$/u.test(bare);
     const refused = /^(?:我)?(?:不[想愿能]|不告诉|不说|不必|别问|拒绝|免了|随便|你猜|算了)/u.test(last);
-    if (names.length || (likelyBareName && !refused)) {
-        return { name: names.at(-1) ?? bare, source: 'player' };
+    if (givenName || (likelyBareName && !refused)) {
+        return { name: givenName ?? bare, source: 'player' };
     }
     const recent = inputs.slice().reverse();
     for (const input of recent) {
