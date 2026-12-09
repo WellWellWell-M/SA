@@ -33,7 +33,8 @@ const state = {
     isProcessing: false,
     phase0Interrupted: false,
     identity: null,
-    connectionCode: null
+    connectionCode: null,
+    connectionTicket: null
 };
 
 // ==================== 对话持久化 ====================
@@ -47,6 +48,7 @@ const persistence = {
                 ended: state.dialogueEnded,
                 identity: state.identity,
                 connectionCode: state.connectionCode,
+                connectionTicket: state.connectionTicket,
                 timestamp: Date.now()
             };
             localStorage.setItem(CONFIG.persistence.storageKey, JSON.stringify(data));
@@ -425,7 +427,7 @@ async function getReplies(phase) {
         return [
             `${state.identity.name}，我记住你了。`,
             '信号开始衰减了……',
-            '下次用这段连接代码来找我。'
+            '下次，再顺着这道信号来找我。'
         ];
     }
 
@@ -477,7 +479,7 @@ async function handleSend() {
     const phase = ++state.currentPhase;
     if (phase === 4) {
         state.identity = rememberName(state.conversationHistory);
-        state.connectionCode = createConnection(state.identity, state.conversationHistory);
+        state.connectionTicket = createConnection(state.identity, state.conversationHistory);
     }
 
     loadingIndicator.show();
@@ -503,45 +505,124 @@ async function handleSend() {
 
     // 检查结束
     if (state.currentPhase >= 4) {
-        showDialogueEnd();
+        void showDialogueEnd();
     } else {
         enableUserInput();
         if (returnFocus && document.activeElement === document.body) elements.userInput.focus();
     }
 }
 
-function showDialogueEnd() {
+async function issueConnectionCode() {
+    const endpoint = document.querySelector('meta[name="sa-reply-endpoint"]')?.content.trim();
+    if (!endpoint) throw new Error('Connection service unavailable');
+    const response = await fetch(new URL('/connections', endpoint), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ticket: state.connectionTicket }),
+        redirect: 'error',
+        signal: AbortSignal.timeout(8000)
+    });
+    if (!response.ok) throw new Error('Connection service unavailable');
+    const { code } = await response.json();
+    if (!/^[A-Z]{2}\d{4}$/.test(code)) throw new Error('Invalid connection code');
+    return code;
+}
+
+function openCodeDialog(trigger) {
+    const dialog = document.createElement('dialog');
+    dialog.className = 'connection-dialog';
+    dialog.setAttribute('aria-labelledby', 'connection-title');
+    dialog.innerHTML = `
+        <div class="connection-header">
+            <h2 id="connection-title">CONNECTION CODE</h2>
+            <form method="dialog"><button class="connection-icon" aria-label="Close">×</button></form>
+        </div>
+        <div class="connection-value">
+            <code></code>
+            <button type="button" class="connection-icon" aria-label="Copy code" title="Copy code" autofocus>
+                <span class="connection-copy" aria-hidden="true"></span>
+            </button>
+        </div>
+        <p class="sr-only" role="status"></p>
+    `;
+    const code = dialog.querySelector('code');
+    code.textContent = state.connectionCode;
+    const copyButton = dialog.querySelector('[aria-label="Copy code"]');
+    copyButton.addEventListener('click', async () => {
+        try {
+            await navigator.clipboard.writeText(code.textContent);
+            copyButton.classList.add('is-copied');
+            copyButton.querySelector('span').textContent = '✓';
+            dialog.querySelector('[role="status"]').textContent = 'Copied';
+        } catch {
+            const selection = window.getSelection();
+            const range = document.createRange();
+            range.selectNodeContents(code);
+            selection.removeAllRanges();
+            selection.addRange(range);
+            dialog.querySelector('[role="status"]').textContent = 'Code selected. Copy it manually.';
+        }
+    });
+    dialog.addEventListener('close', () => {
+        dialog.remove();
+        trigger.focus();
+    });
+    document.body.appendChild(dialog);
+    dialog.showModal();
+}
+
+async function showDialogueEnd(openAutomatically = true) {
     state.dialogueEnded = true;
     disableUserInput();
+    if (!state.connectionCode && !state.connectionTicket) {
+        state.identity = rememberName(state.conversationHistory);
+        state.connectionTicket = createConnection(state.identity, state.conversationHistory);
+    }
     persistence.save();
 
-    setTimeout(() => {
-        const endMessage = document.createElement('div');
-        endMessage.className = 'dialogue-end-container';
-        endMessage.innerHTML = `
-            <div class="dialogue-end-signal">━━━━━ 信号丢失 ━━━━━</div>
-            <div class="dialogue-end-status">SIGNAL LOST // CONNECTION TERMINATED</div>
-            <p class="mono">连接代码</p>
-            <code class="mono" style="overflow-wrap:anywhere"></code>
-            <button type="button" id="copyConnection" class="restart-btn">[COPY CODE]</button>
-            <button type="button" id="restartBtn" class="restart-btn">[RECONNECT // 重新连接]</button>
-        `;
-        endMessage.querySelector('code').textContent = state.connectionCode;
-        const copyButton = endMessage.querySelector('#copyConnection');
-        copyButton.addEventListener('click', async () => {
-            try {
-                await navigator.clipboard.writeText(state.connectionCode);
-                copyButton.textContent = '[COPIED]';
-            } catch {
-                copyButton.textContent = '[COPY CODE MANUALLY]';
-            }
-        });
-        elements.chatbox.appendChild(endMessage);
-        messageQueue.scrollToBottom();
+    const endMessage = document.createElement('div');
+    endMessage.className = 'dialogue-end-container';
+    endMessage.innerHTML = `
+        <div class="dialogue-end-signal">━━━━━ 信号丢失 ━━━━━</div>
+        <div class="dialogue-end-status">SIGNAL LOST // CONNECTION TERMINATED</div>
+        <button type="button" class="restart-btn" data-connection hidden>[CONNECTION CODE]</button>
+        <button type="button" class="restart-btn" data-restart>[RECONNECT // 重新连接]</button>
+    `;
+    const codeButton = endMessage.querySelector('[data-connection]');
+    const restartButton = endMessage.querySelector('[data-restart]');
+    restartButton.addEventListener('click', restartConversation);
 
-        // 绑定重新开始按钮
-        document.getElementById('restartBtn').addEventListener('click', restartConversation);
-    }, 1000);
+    async function displayCode(open) {
+        codeButton.disabled = true;
+        restartButton.disabled = true;
+        try {
+            if (!state.connectionCode) {
+                state.connectionCode = await issueConnectionCode();
+                const line = `记住这串连接代码：${state.connectionCode}。下次用它来找我。`;
+                state.conversationHistory.push({ role: 'sentinel', text: line });
+                messageQueue.add(line, false, { instant: true });
+                persistence.save();
+                await waitForQueueEmpty();
+                endMessage.remove();
+            }
+            codeButton.textContent = '[CONNECTION CODE]';
+            codeButton.onclick = () => openCodeDialog(codeButton);
+            codeButton.hidden = false;
+            elements.chatbox.appendChild(endMessage);
+            if (open) openCodeDialog(codeButton);
+        } catch {
+            codeButton.textContent = '[RETRY CODE]';
+            codeButton.onclick = () => void displayCode(true);
+            codeButton.hidden = false;
+            elements.chatbox.appendChild(endMessage);
+        } finally {
+            restartButton.disabled = false;
+            codeButton.disabled = false;
+            messageQueue.scrollToBottom();
+        }
+    }
+
+    await displayCode(openAutomatically);
 }
 
 function restartConversation() {
@@ -557,6 +638,7 @@ function restartConversation() {
     state.phase0Interrupted = false;
     state.identity = null;
     state.connectionCode = null;
+    state.connectionTicket = null;
 
     // 清空消息队列
     messageQueue.clear();
@@ -580,10 +662,7 @@ function restoreConversation() {
     state.dialogueEnded = saved.phase === 4 || Boolean(saved.ended);
     state.identity = saved.identity ?? null;
     state.connectionCode = saved.connectionCode ?? null;
-    if (state.dialogueEnded && !state.connectionCode) {
-        state.identity = rememberName(state.conversationHistory);
-        state.connectionCode = createConnection(state.identity, state.conversationHistory);
-    }
+    state.connectionTicket = saved.connectionTicket ?? null;
     state.phase0Interrupted = true; // 恢复的对话已经跳过了 Phase 0
 
     // 重新渲染所有消息（instant 模式）
@@ -600,7 +679,7 @@ function restoreConversation() {
 
     // 如果对话已结束，显示结束界面
     if (state.dialogueEnded) {
-        showDialogueEnd();
+        void showDialogueEnd(false);
     } else {
         enableUserInput();
     }

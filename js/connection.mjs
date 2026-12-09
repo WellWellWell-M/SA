@@ -83,3 +83,14 @@ export function decodeConnection(code) {
         throw new Error('无效的连接代码');
     }
 }
+
+export async function resolveConnection(code, endpoint) {
+    const normalized = code.trim().toUpperCase();
+    if (/^[A-Z]{2}[0-9]{4}$/.test(normalized)) {
+        const url = new URL('/connections/' + normalized, endpoint);
+        const response = await fetch(url, { redirect: 'error' });
+        if (!response.ok) throw new Error('连接代码不可用');
+        return response.json();
+    }
+    return decodeConnection(code);
+}
