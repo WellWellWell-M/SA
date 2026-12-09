@@ -1,5 +1,6 @@
-import { createConnection, helpAt, introducedName, rememberName, planConnection, identityNote, addressFarewell, nameQuestion, SNOW_REQUEST, HEAL_NOTICE, SNOW_REVEAL, NAME_QUESTION, MAX_CONNECTION_TURNS } from './connection.mjs?v=b147-dialogue-v4.2';
-import { buildB147Prompt, buildStoryPrompt, dialogueContext, fallbackB147, fallbackB147Closing, fallbackStory, formatB147Closing, readB147Closing, readB147Reply, transcriptWindow } from './b147-voice.mjs?v=b147-dialogue-v4';
+import { createConnection } from './connection.mjs?v=b147-dialogue-v5';
+import { transcriptWindow } from './b147-voice.mjs?v=b147-dialogue-v5';
+import { freshTurnState, validTurnState, turnPlan, buildTurnPrompt, readModelTurn, applyModelTurn } from './b147-turn.mjs?v=b147-dialogue-v5';
 
 // ==================== 配置 ====================
 
@@ -19,7 +20,7 @@ const CONFIG = {
     ],
 
     persistence: {
-        storageKey: 'b147_conversation',
+        storageKey: 'b147_model_conversation',
         expiryMs: 86400000 // 24 小时
     }
 };
@@ -28,7 +29,8 @@ const CONFIG = {
 
 const state = {
     currentPhase: 0,
-    flowVersion: 2,
+    flowVersion: 3,
+    turnState: freshTurnState(),
     conversationHistory: [],
     userInputEnabled: false,
     dialogueEnded: false,
@@ -49,6 +51,7 @@ const persistence = {
                 history: state.conversationHistory,
                 phase: state.currentPhase,
                 flowVersion: state.flowVersion,
+                turnState: state.turnState,
                 ended: state.dialogueEnded,
                 identity: state.identity,
                 connectionCode: state.connectionCode,
@@ -329,160 +332,113 @@ function disableUserInput() {
 
 // ==================== PROMPT 系统 ====================
 
-function scriptedFarewell(history, knowsName) {
-    const d = dialogueContext(history, knowsName);
-    if (d.goodbye || d.nameDeclined) {
-        return [helpAt(4), '好。那就说到这儿。'];
-    }
-    return [
-        helpAt(4),
-        state.identity.source === 'player'
-            ? `${state.identity.name}。你刚才说的，我记得。`
-            : '刚才是我在叫人。下次你也可以叫我。',
-        '信号开始衰减了……'
-    ];
-}
-
-async function getReplies(phase, givenName, story = '') {
-    const history = state.conversationHistory;
-    const knowsName = Boolean(givenName);
-    const closing = phase === 4;
-    const fallback = story ? fallbackStory(story, history) :
-        closing ? fallbackB147Closing(history, knowsName) : fallbackB147(phase, history, knowsName);
+async function fetchModelTurn(plan, history) {
     const local = location.origin === 'http://127.0.0.1:8787';
     const publicEndpoint = document.querySelector('meta[name="sa-reply-endpoint"]')?.content.trim();
-    if (!local && !publicEndpoint) return fallback;
-
-    try {
-        const endpoint = local ? '/api/reply' : new URL(publicEndpoint);
-        if (!local && (endpoint.protocol !== 'https:' || endpoint.username || endpoint.password)) {
-            return fallback;
-        }
-        const recent = transcriptWindow(history, local ? 8 : 6, closing || story ? 4 : 3);
-        const payload = local
-            ? { instructions: story ? buildStoryPrompt(story, history, knowsName) : buildB147Prompt(phase, history, knowsName), history: recent }
-            : { phase, history: recent, knowsName, ...(story ? { story } : {}) };
-        const response = await fetch(endpoint, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(payload),
-            redirect: 'error',
-            signal: AbortSignal.timeout(local ? 9000 : 13500)
-        });
-        if (!response.ok) return fallback;
-        const { reply } = await response.json();
-        const parsed = closing ? readB147Closing(reply, history, knowsName, Boolean(story)) :
-            readB147Reply(reply, history, knowsName, Boolean(story));
-        return parsed ?? fallback;
-    } catch {
-        return fallback;
+    if (!local && !publicEndpoint) throw new Error('unavailable');
+    const endpoint = local ? '/api/reply' : new URL(publicEndpoint);
+    if (!local && (endpoint.protocol !== 'https:' || endpoint.username || endpoint.password)) throw new Error('unavailable');
+    // A short transcript stays under the Worker body limit and keeps the latest player turn verbatim.
+    // Preserve an older unresolved question if it would otherwise be lost.
+    const recent = transcriptWindow(history, 6, 3);
+    if (plan.kind === 'repair' && plan.askedEarlier && !recent.some(m => m.role === 'operator' && m.text === plan.askedEarlier)) {
+        recent.splice(0, 1, {role:'operator',text:plan.askedEarlier});
     }
+    if (plan.offered && !recent.some(m => m.role === 'operator' && m.text.includes(plan.offered))) {
+        const original=history.find(m=>m.role==='operator'&&m.text.includes(plan.offered));
+        if (original) recent.splice(plan.kind==='repair'?1:0, 1, original);
+    }
+    const payload = local ? {instructions: buildTurnPrompt(plan), history: recent}
+        : {phase:1, turn:state.turnState, history:recent};
+    const response = await fetch(endpoint, {
+        method:'POST',
+        headers:{'Content-Type':'application/json'},
+        body:JSON.stringify(payload),
+        redirect:'error',
+        signal:AbortSignal.timeout(local ? 9000 : 20000)
+    });
+    if (!response.ok) throw new Error(response.status === 429 ? 'budget' : 'unavailable');
+    const body = await response.json();
+    const turn = readModelTurn(local ? body.reply : body.turn, plan);
+    if (!turn) throw new Error('invalid_dialogue');
+    return turn;
+}
+
+let retryRow = null;
+function showTurnRetry(reason, returnFocus) {
+    retryRow?.remove();
+    const row = document.createElement('div');
+    row.className = 'dialogue-end-container';
+    const status = document.createElement('p');
+    status.setAttribute('role','status');
+    status.textContent = reason === 'budget' ? '模型回复额度暂已用完。' : '本次未收到回复。可以重试，不会重复发送到聊天记录。';
+    const retry = document.createElement('button');
+    retry.type = 'button';
+    retry.className = 'restart-btn';
+    retry.textContent = '[RETRY TRANSMISSION // 重试]';
+    retry.addEventListener('click', () => {
+        row.remove();
+        retryRow=null;
+        void runModelTurn(returnFocus);
+    }, {once:true});
+    const restart = document.createElement('button');
+    restart.type='button';
+    restart.className='restart-btn';
+    restart.textContent='[RECONNECT // 重新连接]';
+    restart.addEventListener('click',restartConversation,{once:true});
+    row.append(status,retry,restart);
+    elements.chatbox.appendChild(row);
+    retryRow=row;
+    messageQueue.scrollToBottom();
+    if (returnFocus) retry.focus();
+}
+
+async function runModelTurn(returnFocus) {
+    const plan = turnPlan(state.turnState,state.conversationHistory);
+    loadingIndicator.show();
+    let reply;
+    try {
+        reply = await fetchModelTurn(plan,state.conversationHistory);
+    } catch (error) {
+        loadingIndicator.hide();
+        persistence.save();
+        showTurnRetry(error.message,returnFocus);
+        return;
+    }
+    loadingIndicator.hide();
+    state.turnState = applyModelTurn(state.turnState,reply);
+    state.identity = state.turnState.identity;
+    if (reply.advance==='end') {
+        state.dialogueEnded=true;
+        state.connectionTicket=createConnection(state.identity,state.conversationHistory,2);
+        state.closingLead=reply.messages.at(-1);
+    }
+    const spoken=reply.advance==='end' ? reply.messages.slice(0,-1) : reply.messages;
+    for (const text of spoken) {
+        state.conversationHistory.push({role:'sentinel',text});
+        messageQueue.add(text,false);
+    }
+    await waitForQueueEmpty();
+    persistence.save();
+    if (state.dialogueEnded) {
+        await showDialogueEnd();
+        return;
+    }
+    enableUserInput();
+    if (returnFocus && document.activeElement===document.body) elements.userInput.focus();
 }
 
 async function handleSend() {
-    const val = elements.userInput.value.trim();
-
+    const val=elements.userInput.value.trim();
     if (!val || !state.userInputEnabled || state.isProcessing) return;
-
-    state.conversationHistory.push({ role: 'operator', text: val });
-    messageQueue.add(val, true, { instant: true });
-    const returnFocus = elements.form.contains(document.activeElement);
-    elements.userInput.value = '';
+    const returnFocus=elements.form.contains(document.activeElement);
     disableUserInput();
-
-    await waitForQueueEmpty();
-
-    const round = ++state.currentPhase;
-    if (state.flowVersion === 2) {
-        await playStoryTurn(returnFocus);
-        return;
-    }
-    const phase = round;
-    if (phase === 4) {
-        state.identity = rememberName(state.conversationHistory);
-        state.connectionTicket = createConnection(state.identity, state.conversationHistory);
-    }
-
-    loadingIndicator.show();
-    const givenName = introducedName(state.conversationHistory);
-    // Generate only the sentence that introduces the code. Neither the code nor the ticket goes to the model.
-    const closingTask = phase === 4 ? getReplies(phase, givenName) : null;
-    const codeTask = phase === 4 ? issueConnectionCode().catch(() => null) : null;
-    const aiMessages = closingTask ? scriptedFarewell(state.conversationHistory, Boolean(givenName)) : await getReplies(phase, givenName);
-
-    // 隐藏加载指示器
-    loadingIndicator.hide();
-
-    // 逐条添加消息到队列
-    for (const msg of aiMessages) {
-        state.conversationHistory.push({ role: 'sentinel', text: msg });
-        messageQueue.add(msg, false, { instant: false });
-    }
-
-    await waitForQueueEmpty();
-
-    // 保存对话状态
+    state.currentPhase++;
+    state.conversationHistory.push({role:'operator',text:val});
+    messageQueue.add(val,true,{instant:true});
+    elements.userInput.value='';
     persistence.save();
-
-    // 检查结束
-    if (state.currentPhase >= 4) {
-        void showDialogueEnd(true, closingTask, codeTask);
-    } else {
-        enableUserInput();
-        if (returnFocus && document.activeElement === document.body) elements.userInput.focus();
-    }
-}
-
-async function playStoryTurn(returnFocus) {
-    const flow = planConnection(state.conversationHistory, state.identity);
-    const queue = text => {
-        state.conversationHistory.push({ role: 'sentinel', text });
-        messageQueue.add(text, false);
-    };
-    if (flow.requestSnow) {
-        // The request is shown only after a real operator response.
-        queue('……听见了。');
-        queue(SNOW_REQUEST);
-    } else {
-        // Capture the last user message before inserting the guaranteed story lines.
-        const needsReply = flow.wantsToChat || (!flow.reveal && !flow.askName && !flow.retryName && !flow.establish);
-        const replyTask = needsReply || flow.end ? getReplies(flow.end ? 4 : flow.reveal ? 1 : 3, flow.end ? flow.identity.name : flow.name, flow.story) : null;
-        if (flow.reveal) {
-            queue(HEAL_NOTICE);
-            queue(SNOW_REVEAL);
-        }
-        if (flow.end) {
-            state.identity = flow.identity;
-            state.connectionTicket = createConnection(flow.identity, state.conversationHistory, 2);
-            state.dialogueEnded = true;
-            const codeTask = issueConnectionCode().catch(() => null);
-            await waitForQueueEmpty();
-            persistence.save();
-            await showDialogueEnd(true, replyTask, codeTask);
-            return;
-        }
-        // Quiet turn: advance the name beat instead of filling the silence.
-        if (replyTask) {
-            if (flow.reveal) await waitForQueueEmpty();
-            loadingIndicator.show();
-            const lines = await replyTask;
-            loadingIndicator.hide();
-            const usable = lines.filter(line => !nameQuestion(line) &&
-                !(flow.reveal && /精神图景.{0,10}雪花|手指.{0,5}(?:弯|动|握)/u.test(line)));
-            usable.slice(0, flow.reveal || flow.askName || flow.retryName ? 1 : 2).forEach(queue);
-            if (!flow.reveal && !flow.askName && !flow.retryName && !flow.establish && !usable.length) queue(fallbackStory(flow.story, state.conversationHistory)[0]);
-        }
-        if (flow.askName) queue(NAME_QUESTION);
-        if (flow.retryName) queue(flow.retryName);
-        if (flow.establish) {
-            state.identity = flow.identity;
-            queue(identityNote(flow.identity));
-        }
-    }
-    await waitForQueueEmpty();
-    persistence.save();
-    enableUserInput();
-    if (returnFocus && document.activeElement === document.body) elements.userInput.focus();
+    await runModelTurn(returnFocus);
 }
 
 async function issueConnectionCode() {
@@ -547,13 +503,9 @@ function openCodeDialog(trigger) {
     dialog.showModal();
 }
 
-async function showDialogueEnd(openAutomatically = true, closingTask = null, codeTask = null) {
+async function showDialogueEnd(openAutomatically = true) {
     state.dialogueEnded = true;
     disableUserInput();
-    if (!state.connectionCode && !state.connectionTicket) {
-        state.identity = state.flowVersion === 2 ? planConnection(state.conversationHistory, state.identity).identity : rememberName(state.conversationHistory);
-        state.connectionTicket = createConnection(state.identity, state.conversationHistory, state.flowVersion);
-    }
     persistence.save();
 
     const endMessage = document.createElement('div');
@@ -573,25 +525,19 @@ async function showDialogueEnd(openAutomatically = true, closingTask = null, cod
         restartButton.disabled = true;
         try {
             if (!state.connectionCode) {
-                if (closingTask) {
-                    loadingIndicator.show();
-                    state.closingLead = await closingTask;
-                    loadingIndicator.hide();
-                    closingTask = null;
+                state.connectionCode = await issueConnectionCode();
+                if (state.closingLead) {
+                    // The entire lead is from the model; only the actual code is appended.
+                    const code=state.connectionCode;
+                    const lead=state.closingLead;
+                    const line=/^[A-Z]{2}\d{4}$/.test(code) ? lead.replace(/[。！：:\s]+$/u,'')+'：'+code : lead;
+                    state.conversationHistory.push({role:'sentinel',text:line});
+                    messageQueue.add(line,false);
+                    persistence.save();
+                    await waitForQueueEmpty();
+                } else {
                     persistence.save();
                 }
-                const pending = codeTask;
-                codeTask = null;
-                const code = pending ? await pending : await issueConnectionCode();
-                if (!code) throw new Error('Connection service unavailable');
-                state.connectionCode = code;
-                const lead = state.closingLead || fallbackB147Closing(state.conversationHistory, Boolean(introducedName(state.conversationHistory)));
-                const line = formatB147Closing(state.flowVersion === 2 ? addressFarewell(lead, state.identity) : lead, code);
-                state.conversationHistory.push({ role: 'sentinel', text: line });
-                messageQueue.add(line, false);
-                persistence.save();
-                await waitForQueueEmpty();
-                endMessage.remove();
             }
             codeButton.textContent = '[CONNECTION CODE]';
             codeButton.onclick = () => openCodeDialog(codeButton);
@@ -619,7 +565,9 @@ function restartConversation() {
 
     // 重置状态
     state.currentPhase = 0;
-    state.flowVersion = 2;
+    state.flowVersion = 3;
+    state.turnState = freshTurnState();
+    retryRow = null;
     state.conversationHistory = [];
     state.userInputEnabled = false;
     state.dialogueEnded = false;
@@ -641,16 +589,17 @@ function restartConversation() {
 
 function restoreConversation() {
     const saved = persistence.load();
-    if (!saved || !Array.isArray(saved.history) || saved.history.length === 0 ||
-        !Number.isInteger(saved.phase) || saved.phase < 1 || saved.phase > (saved.flowVersion === 2 ? MAX_CONNECTION_TURNS : 4)) {
-        return false;
-    }
+    if (!saved || !Array.isArray(saved.history) || !saved.history.length ||
+        !Number.isInteger(saved.phase) || saved.phase < 1) return false;
+    const ended=Boolean(saved.ended || (saved.flowVersion!==2 && saved.flowVersion!==3 && saved.phase===4));
+    if (saved.flowVersion!==3 && !ended) return false;
+    if (saved.flowVersion===3 && !validTurnState(saved.turnState)) return false;
 
-    // 恢复状态
     state.conversationHistory = saved.history;
     state.currentPhase = saved.phase;
-    state.flowVersion = saved.flowVersion === 2 ? 2 : 1;
-    state.dialogueEnded = (state.flowVersion === 1 && saved.phase === 4) || Boolean(saved.ended);
+    state.flowVersion = saved.flowVersion ?? 1;
+    state.turnState = saved.turnState ?? freshTurnState();
+    state.dialogueEnded = ended;
     state.identity = saved.identity ?? null;
     state.connectionCode = saved.connectionCode ?? null;
     state.connectionTicket = saved.connectionTicket ?? null;
@@ -672,6 +621,8 @@ function restoreConversation() {
     // 如果对话已结束，显示结束界面
     if (state.dialogueEnded) {
         void showDialogueEnd(false);
+    } else if (state.conversationHistory.at(-1)?.role === 'operator') {
+        showTurnRetry('unavailable', false);
     } else {
         enableUserInput();
     }

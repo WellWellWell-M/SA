@@ -1,0 +1,62 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {freshTurnState, turnPlan, applyModelTurn, buildTurnPrompt, readModelTurn, responseShape} from '../js/b147-turn.mjs';
+const op=text=>({role:'operator',text}), b=text=>({role:'sentinel',text});
+function scene(){
+ const history=[b('有人的话，回我一句。')];
+ let state=freshTurnState();
+ return {
+  send(text){history.push(op(text));return turnPlan(state,history);},
+  accept(plan,advance,messages,label=''){const result=readModelTurn({advance,messages,label},plan);assert.ok(result,JSON.stringify({advance,messages,label,allowed:plan.allowed}));state=applyModelTurn(state,result);history.push(...messages.map(b));return result;},
+  state:()=>state,
+ };
+}
+test('first input receives an answer before the model requests snow; no transition if it only answers',()=>{
+ const a=scene(), p=a.send('向导是什么');
+ assert.equal(p.kind,'guide');
+ assert.equal(readModelTurn({advance:'ask_snow',messages:['听见了。','能给我一片雪花吗？'],label:''},p),null);
+ a.accept(p,'hold',['能跟我建立精神连接的人。']);
+ assert.equal(a.state().stage,'snow');
+ const q=a.send('所以我能帮得上？');
+ a.accept(q,'ask_snow',['你听得见我，就能试试。','能给我一片雪花吗？']);
+ assert.equal(a.state().stage,'heal');
+});
+test('repair delays progress, confusion invites an explanation not an imposed name question',()=>{
+ const a=scene(); a.accept(a.send('向导是什么'),'ask_snow',['能跟我建立精神连接的人。','能给我一片雪花吗？']);
+ const repair=a.send('你他妈看到我的问题了吗');
+ assert.deepEqual(repair.allowed,['hold']);
+ assert.match(buildTurnPrompt(repair),/向导是什么/);
+ a.accept(repair,'hold',['看到了。我说的是能跟我接上精神连接的人。']);
+ assert.equal(a.state().stage,'heal');
+ const confused=a.send('什么鬼'); assert.deepEqual(confused.allowed,['hold','heal']);
+ a.accept(confused,'heal',['手能动了。我在你的精神图景里直接看见了雪花。']);
+ assert.equal(a.state().stage,'name');
+});
+test('delegating a nickname cannot become a literal name',()=>{
+ const p=turnPlan({...freshTurnState(),stage:'name',nameAsked:true},[b('怎么称呼你？'),op('你说吧')]);
+ assert.equal(p.kind,'delegate');assert.equal(p.offered,null);
+ assert.equal(readModelTurn({advance:'set_name',messages:['好，叫你说吧。'],label:'你说吧'},p),null);
+ assert.equal(readModelTurn({advance:'set_alias',messages:['好，叫你说吧。'],label:'你说吧'},p),null);
+ assert.equal(readModelTurn({advance:'set_alias',messages:['就叫你回声吧。'],label:'回声'},p).identity.name,'回声');
+});
+test('declining a true name offers a callsign, but does not permit an exit',()=>{
+ const p=turnPlan({...freshTurnState(),stage:'name',nameAsked:true},[b('怎么称呼你？'),op('不想说')]);
+ assert.ok(p.allowed.includes('nudge'));assert.ok(!p.allowed.includes('end'));assert.ok(!p.allowed.includes('set_alias'));
+});
+test('after naming, an unresolved question still blocks farewell',()=>{
+ const state={...freshTurnState(),stage:'farewell',identity:{name:'回声',source:'nickname'}};
+ const p=turnPlan(state,[b('比刚才清楚点。'),op('清楚什么')]);
+ assert.deepEqual(p.allowed,['hold']);
+ assert.equal(readModelTurn({advance:'end',messages:['回声，下次用这串。'],label:''},p),null);
+});
+test('explicit name then farewell uses the name in the model line and no made-up code',()=>{
+ const a=scene();a.accept(a.send('我在。'),'ask_snow',['听见了。给我一片雪花？']);
+ a.accept(a.send('不给。'),'heal_ask',['手能动了。在你的精神图景里，我直接看见了雪花。','我该怎么称呼你？']);
+ const p=a.send('叫我小满。');
+ a.accept(p,'set_name',['小满。记下来了。'],'小满');
+ const q=a.send('好，我得走了。');
+ assert.equal(readModelTurn({advance:'end',messages:['下次用这串。'],label:''},q),null);
+ assert.equal(readModelTurn({advance:'end',messages:['小满，下次用这串：ZZ3991'],label:''},q),null);
+ a.accept(q,'end',['小满，下回别等我先喊。想接线就用这串。']);
+ assert.ok(responseShape(q.allowed).properties.advance.enum.includes('end'));
+});
