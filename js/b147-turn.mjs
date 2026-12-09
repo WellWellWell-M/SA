@@ -15,6 +15,8 @@ const noAlias = /(?:别|不要|不用)给我起(?:任何)?(?:名字|外号|代�
 const nameCue = /怎么称呼|怎么叫你|叫你什么|叫什么名字|(?:留|取|报|给).{0,4}(?:代号|称呼)|你叫什么/u;
 const fakeCode = /\b(?:[A-Z]{2}\d{4}|SA1-[A-Za-z0-9_-]+)\b/u;
 const codeLead = /这串|这组|这行|连接码|接线码/u;
+const mindscape = /精神图景|精神世界|精神.{0,3}图景|脑海[里中内]|意识[里中内]|你的图景/u;
+const inventedAccess = /图景.{0,6}(?:没关严|敞开|开着)|偷看|偷读|窥探|白蹭|闯进/u;
 const utterance = /^(?:你说|你猜|你定|你来|你取|少打听|别打听|随便|随你|好的?|嗯|哦|行|再见|没(?:事|懂)|明白|知道|谢谢|不用|不了|不想|不说|不报|不给|哪里|为什么|什么|听见|我在|我得|我先|没意思|真(?:的|吗)|是吗|不是|叫我|向导|匿名|谁|秘密)(?:$|[。！?？]|.{0,2}$)/u;
 
 function safeLabel(value) {
@@ -158,13 +160,13 @@ export function readModelTurn(value,plan,report=()=>{}) {
     if(a==='ask_snow' && !asksSnow)return invalid('snow_request');
     if(a==='hold' && plan.state.stage==='snow' && asksSnow)return invalid('unrecorded_snow');
     if(a==='heal'||a==='heal_ask') {
-        if(!/精神图景/u.test(text)) return invalid('healing_scene');
+        if(!mindscape.test(text)) return invalid('healing_scene');
         if(!/(?:直接)?(?:看见|看到|瞥见|望见|瞧见|见到|看到了|看得见)|(?:雪花|一片雪).{0,12}(?:在我眼前|映出来)/u.test(text)) return invalid('healing_sight');
         // Referencing the snow the request introduced is enough; it need not be
         // repeated as the exact noun “雪花”. A denial is not confirmation.
         if(!/雪/u.test(text) ||
             /(?:没(?:有)?|未|不曾)(?:能|直接|再)?(?:看见|看到|瞥见|望见|瞧见|见到).{0,7}雪/u.test(text)) return invalid('healing_snow');
-        if(/图景.{0,6}(?:没关严|敞开|开着)|偷看|偷读|窥探|白蹭|闯进/u.test(text)) return invalid('healing_invented_lore');
+        if(inventedAccess.test(text)) return invalid('healing_invented_lore');
     }
     const gentleFollowup=a==='nudge' && plan.state.nameAsked && /很想知道|想知道|想记住你|真的不给|再问一句/u.test(text);
     if((a==='ask_name'||a==='heal_ask'||a==='nudge') && !nameCue.test(text) && !gentleFollowup)return invalid('name_question');
@@ -179,6 +181,27 @@ export function readModelTurn(value,plan,report=()=>{}) {
     if(a==='end' && (!plan.state.identity || !messages.at(-1).includes(plan.state.identity.name) || !codeLead.test(messages.at(-1)) ||
         /报名|真名|怎么称呼|叫什么名字/u.test(text)))return invalid('farewell');
     return { messages, advance:a, label:identity?.name??'', identity };
+}
+
+export function salvageModelHold(raw,plan,reason) {
+    // Do not hide valid model prose merely because its proposed state transition
+    // was invalid. Keep only an intact, non-advancing prefix of the actual draft.
+    if(!['healing_scene','healing_sight','healing_snow','healing_invented_lore','name_question',
+        'invalid_label','name_mismatch','unsafe_alias','farewell','too_long','dialogue_line','duplicate_line'].includes(reason))return null;
+    let value=raw;
+    if(typeof value==='string') {try{value=JSON.parse(value.replace(/^\x60\x60\x60(?:json)?\s*|\s*\x60\x60\x60$/giu,''));}catch{return null;}}
+    if(!Array.isArray(value?.messages))return null;
+    const prefix=[];
+    for(const candidate of value.messages){
+        if(typeof candidate!=='string')break;
+        const line=candidate.trim();
+        if(!line||[...line].length>90||inventedAccess.test(line)||fakeCode.test(line)||codeLead.test(line)||
+           /叫你(?:作|做|为)|我记你作|我就叫你|我叫你|(?:信号|连接).{0,5}(?:马上断|要断)|先走了|回头见/u.test(line))break;
+        if((plan.state.stage==='heal'||['name_mismatch','invalid_label','unsafe_alias'].includes(reason))&&nameCue.test(line))break;
+        if(!prefix.includes(line))prefix.push(line);
+        if(prefix.length>=2)break;
+    }
+    return prefix.length ? readModelTurn({messages:prefix,advance:'hold',label:''},plan) : null;
 }
 
 export function applyModelTurn(state, reply) {

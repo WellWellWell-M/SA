@@ -1,6 +1,6 @@
-import { createConnection } from './connection.mjs?v=b147-dialogue-v5.4';
-import { transcriptWindow } from './b147-voice.mjs?v=b147-dialogue-v5.4';
-import { freshTurnState, validTurnState, turnPlan, buildTurnPrompt, readModelTurn, applyModelTurn, isReplyRevision, replyRevisionNote } from './b147-turn.mjs?v=b147-dialogue-v5.4';
+import { createConnection } from './connection.mjs?v=b147-dialogue-v5.4.1';
+import { transcriptWindow } from './b147-voice.mjs?v=b147-dialogue-v5.4.1';
+import { freshTurnState, validTurnState, turnPlan, buildTurnPrompt, readModelTurn, applyModelTurn, isReplyRevision, replyRevisionNote } from './b147-turn.mjs?v=b147-dialogue-v5.4.1';
 const onPreviewPage=(location.pathname ?? '/model-preview/').split('/').includes('model-preview');
 
 // ==================== 配置 ====================

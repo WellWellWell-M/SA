@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {freshTurnState, turnPlan, applyModelTurn, buildTurnPrompt, readModelTurn, responseShape} from '../js/b147-turn.mjs';
+import {freshTurnState, turnPlan, applyModelTurn, buildTurnPrompt, readModelTurn, responseShape, salvageModelHold} from '../js/b147-turn.mjs';
 const op=text=>({role:'operator',text}), b=text=>({role:'sentinel',text});
 function scene(){
  const history=[b('有人的话，回我一句。')];
@@ -81,4 +81,15 @@ test('an explicit desire to continue blocks farewell, even without a question ma
  for(const player of ['等等，我还有事要跟你说。','我还想聊。','先别挂。']) {
   assert.deepEqual(turnPlan(state,[b('回声。'),op(player)]).allowed,['hold']);
  }
+});
+
+test('equivalent descriptions of the mental image pass; a safe draft can speak without advancing',()=>{
+ const plan=turnPlan({...freshTurnState(),stage:'heal'},[b('能给我一片雪花吗？'),op('不')]);
+ assert.ok(readModelTurn({advance:'heal',messages:['我在你的意识里直接看见了雪。手现在能动了。'],label:''},plan));
+ const draft=JSON.stringify({advance:'heal_ask',messages:['行，你不用给我。','我手现在能动了。','我怎么称呼你？'],label:''});
+ const hold=salvageModelHold(draft,plan,'healing_scene');
+ assert.deepEqual(hold.messages,['行，你不用给我。','我手现在能动了。']);
+ assert.equal(hold.advance,'hold');
+ assert.equal(applyModelTurn(plan.state,hold).stage,'heal');
+ assert.equal(salvageModelHold(JSON.stringify({messages:['我偷偷闯进你的精神图景看雪。','下回接线用这串。']}),plan,'healing_invented_lore'),null);
 });
