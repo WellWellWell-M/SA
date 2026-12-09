@@ -1,6 +1,6 @@
-import { createConnection } from './connection.mjs?v=b147-dialogue-v5.5.9';
-import { transcriptWindow } from './b147-voice.mjs?v=b147-dialogue-v5.5.9';
-import { freshTurnState, validTurnState, turnPlan, buildTurnPrompt, readModelTurn, applyModelTurn, isReplyRevision, replyRevisionNote, exportSessionMemory } from './b147-turn.mjs?v=b147-dialogue-v5.5.9';
+import { createConnection } from './connection.mjs?v=b147-dialogue-v5.5.10';
+import { transcriptWindow } from './b147-voice.mjs?v=b147-dialogue-v5.5.10';
+import { freshTurnState, validTurnState, turnPlan, buildTurnPrompt, readModelTurn, applyModelTurn, isReplyRevision, replyRevisionNote, exportSessionMemory } from './b147-turn.mjs?v=b147-dialogue-v5.5.10';
 const onPreviewPage=(location.pathname ?? '/model-preview/').split('/').includes('model-preview');
 
 // ==================== 配置 ====================
@@ -548,7 +548,7 @@ async function showDialogueEnd(openAutomatically = true) {
                     // Only append the code inline if the final line actually introduces it; otherwise emit a clear separate bubble.
                     const code=state.connectionCode;
                     const lead=state.closingLead;
-                    const looksLikeCodeLead=/(?:连接码|接线码|连接代号|连接凭据|凭据|这串|这组|留着这|用这|这个码)/u.test(lead);
+                    const looksLikeCodeLead=/(?:连接码|接线码|连接代号|连接凭据|凭据|这串|这组|留着这|用这|这个码|接这儿|频道)/u.test(lead) || /[：:]\s*$/u.test(lead);
                     if (/^[A-Z]{2}\d{4}$/.test(code)) {
                         if (looksLikeCodeLead) {
                             const line=lead.replace(/[。！!，,、；;：:…—\-\s]+$/u,'')+'：'+code;
