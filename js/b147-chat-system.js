@@ -5,9 +5,9 @@ import { buildB147Prompt, dialogueContext, fallbackB147, readB147Reply, transcri
 
 const CONFIG = {
     typewriter: {
-        charDelay: 60,
-        punctuationDelay: 200,
-        messageGap: 1000,
+        charDelay: 24,
+        punctuationDelay: 65,
+        messageGap: 150,
         punctuationMarks: ['。', '，', '！', '？', '…', '.', ',', '!', '?', ':', '：', '——', '—']
     },
 
@@ -199,7 +199,8 @@ class MessageQueue {
         elements.chatbox.appendChild(messageElement);
         const contentElement = messageElement.querySelector('p');
 
-        if (options.instant) {
+        const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+        if (options.instant || reducedMotion) {
             contentElement.textContent = text;
             this.scrollToBottom();
         } else {
@@ -207,7 +208,10 @@ class MessageQueue {
             this.scrollToBottom();
         }
 
-        await this.delay(CONFIG.typewriter.messageGap);
+        // Leave room between incoming bubbles, never after the last bubble or before a reply request.
+        if (!isOperator && !reducedMotion && this.queue.length > 0) {
+            await this.delay(CONFIG.typewriter.messageGap);
+        }
         this.process();
     }
 
@@ -242,6 +246,7 @@ class MessageQueue {
         for (let i = 0; i < text.length; i++) {
             element.textContent += text[i];
             if (i % 5 === 0) this.scrollToBottom();
+            if (i === text.length - 1) break;
 
             const isPunctuation = CONFIG.typewriter.punctuationMarks.includes(text[i]);
             const delay = isPunctuation ?
@@ -381,8 +386,6 @@ async function handleSend() {
     const returnFocus = elements.form.contains(document.activeElement);
     elements.userInput.value = '';
     disableUserInput();
-
-    await waitForQueueEmpty();
 
     const phase = ++state.currentPhase;
     if (phase === 4) {
