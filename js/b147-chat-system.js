@@ -1,11 +1,4 @@
-/**
- * B147 AI Chat System - BUG FIX VERSION
- * 
- * 核心修复：
- * 1. ✅ AI 已经正确输出 ||| 分隔符
- * 2. ❌ 前端没有正确分割和显示
- * 3. 🔧 修复：在 handleSend 中正确处理 AI 返回的多条消息
- */
+import { createConnection, helpAt, rememberName } from './connection.mjs';
 
 // ==================== 配置 ====================
 
@@ -24,12 +17,9 @@ const CONFIG = {
         { text: "有人吗有人吗有人吗，理我一下求求你求求你求求你 ˃̣̣̥ ˂̣̣̥", delay: 2000 }
     ],
 
-    api: {
-        endpoint: 'https://api.deepseek.com/chat/completions',
-        apiKey: 'sk-3f2f2f9b165f41819ff9f9a1857cefca',
-        timeout: 30000,
-        maxRetries: 2,
-        retryDelay: 1000
+    persistence: {
+        storageKey: 'b147_conversation',
+        expiryMs: 86400000 // 24 小时
     }
 };
 
@@ -42,7 +32,57 @@ const state = {
     dialogueEnded: false,
     isProcessing: false,
     phase0Interrupted: false,
-    playerName: null
+    identity: null,
+    connectionCode: null
+};
+
+// ==================== 对话持久化 ====================
+
+const persistence = {
+    save() {
+        try {
+            const data = {
+                history: state.conversationHistory,
+                phase: state.currentPhase,
+                ended: state.dialogueEnded,
+                identity: state.identity,
+                connectionCode: state.connectionCode,
+                timestamp: Date.now()
+            };
+            localStorage.setItem(CONFIG.persistence.storageKey, JSON.stringify(data));
+        } catch (e) {
+            console.warn('💾 保存对话失败:', e);
+        }
+    },
+
+    load() {
+        try {
+            const raw = localStorage.getItem(CONFIG.persistence.storageKey);
+            if (!raw) return null;
+
+            const data = JSON.parse(raw);
+
+            // 检查是否过期
+            if (Date.now() - data.timestamp > CONFIG.persistence.expiryMs) {
+                this.clear();
+                return null;
+            }
+
+            return data;
+        } catch (e) {
+            console.warn('💾 加载对话失败:', e);
+            this.clear();
+            return null;
+        }
+    },
+
+    clear() {
+        try {
+            localStorage.removeItem(CONFIG.persistence.storageKey);
+        } catch {
+            // Storage may be unavailable in private browsing.
+        }
+    }
 };
 
 // ==================== DOM 元素 ====================
@@ -50,7 +90,72 @@ const state = {
 const elements = {
     chatbox: document.getElementById('chatbox'),
     userInput: document.getElementById('userInput'),
-    sendBtn: document.getElementById('sendBtn')
+    sendBtn: document.getElementById('sendBtn'),
+    form: document.getElementById('chatForm'),
+    status: document.getElementById('chatStatus')
+};
+
+// ==================== 加载指示器 ====================
+
+const loadingIndicator = {
+    element: null,
+    intervalId: null,
+    frames: ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'],
+    frameIndex: 0,
+
+    show() {
+        this.hide(); // 确保没有残留
+
+        const row = document.createElement('div');
+        row.className = 'message-row message-sentinel loading-indicator-row';
+        row.id = 'loading-indicator';
+        row.innerHTML = `
+            <div class="message-meta">
+                <span class="text-xl">⚔️</span>
+                <span>[SENTINEL_B147] // CONNECTING...</span>
+            </div>
+            <div class="message-bubble loading-bubble">
+                <p class="text-[var(--accent)] text-sm mono loading-text">
+                    ${this.frames[0]} 正在建立信号连接...
+                </p>
+            </div>
+        `;
+
+        elements.chatbox.appendChild(row);
+        this.element = row;
+        messageQueue.scrollToBottom();
+
+        // 动画循环
+        this.frameIndex = 0;
+        const messages = [
+            '正在建立信号连接...',
+            '解析信号频率...',
+            '同步意识通道...',
+            '等待哨兵响应...'
+        ];
+        let msgIndex = 0;
+
+        this.intervalId = setInterval(() => {
+            this.frameIndex = (this.frameIndex + 1) % this.frames.length;
+            if (this.frameIndex === 0) {
+                msgIndex = (msgIndex + 1) % messages.length;
+            }
+            const textEl = this.element?.querySelector('.loading-text');
+            if (textEl) {
+                textEl.textContent = `${this.frames[this.frameIndex]} ${messages[msgIndex]}`;
+            }
+        }, 100);
+    },
+
+    hide() {
+        if (this.intervalId) {
+            clearInterval(this.intervalId);
+            this.intervalId = null;
+        }
+        const el = document.getElementById('loading-indicator');
+        if (el) el.remove();
+        this.element = null;
+    }
 };
 
 // ==================== 消息队列系统 ====================
@@ -167,7 +272,8 @@ const messageQueue = new MessageQueue();
 
 async function startPhase0() {
     state.currentPhase = 0;
-    state.userInputEnabled = false;
+    disableUserInput();
+    elements.status.textContent = '正在接收哨兵信号，播报结束后可以回复。';
     elements.chatbox.innerHTML = '';
 
     for (let i = 0; i < CONFIG.phase0Messages.length; i++) {
@@ -184,6 +290,7 @@ async function startPhase0() {
 
     if (!state.phase0Interrupted) {
         enableUserInput();
+        elements.status.textContent = '信号已接通，可以回复。';
     }
 }
 
@@ -282,11 +389,11 @@ const PHASE_INSTRUCTIONS = {
 
 【示例】
 收到信号了|||
-原来你思维里的雪花是这个形状|||
+信号落下来的样子，像一片雪|||
 连接建立后，能同步感知|||`,
         fallback: [
             "……啊，收到信号了",
-            "原来你思维里的雪花是这个形状——",
+            "信号落下来的样子，像一片雪",
             "连接建立后，我能同步感知你的思维"
         ]
     },
@@ -313,272 +420,216 @@ const PHASE_INSTRUCTIONS = {
             "告诉我你的名字吧——",
             "知道名字后，连接会更稳定"
         ]
-    },
-    4: {
-        prompt: `━━━ 当前阶段：Phase 4（最终阶段）━━━
-
-【目标】
-记住名字/取昵称 + 告别
-
-【语气】
-郑重、温柔、不舍
-
-【必须包含】
-1. 名字/昵称（重复2-3次）
-2. "信号衰减"或类似表达
-3. "期待再会，我的向导"
-
-【示例】
-我会记住你的|||
-信号开始衰减了……|||
-期待再会，我的向导|||`,
-        fallback: [
-            "我会记住你的",
-            "信号开始衰减了……",
-            "期待再会，我的向导"
-        ]
     }
 };
 
-function buildPrompt(userMessage, phase) {
-    const phaseData = PHASE_INSTRUCTIONS[phase];
-    return `${phaseData.prompt}
-
-━━━ 用户输入 ━━━
-${userMessage}
-
-━━━ 现在回复（1-6条消息，每条以|||结尾）━━━`;
-}
-
-// ==================== 🔧 核心修复：消息分割与验证 ====================
-
-/**
- * 分割并清理 AI 输出
- * 这是修复 ||| 显示问题的关键函数
- */
-function splitAndCleanMessages(rawOutput) {
-    console.log('📥 Raw AI output:', rawOutput);
-
-    // 1. 移除思考标签
-    let cleaned = rawOutput
-        .replace(/<thinking>[\s\S]*?<\/thinking>/gi, '')
-        .replace(/<thought>[\s\S]*?<\/thought>/gi, '')
-        .trim();
-
-    // 2. 分割消息（使用 ||| 作为分隔符）
-    let messages = cleaned
-        .split('|||')
-        .map(msg => msg.trim())
-        .filter(msg => msg.length > 0);  // 过滤空消息
-
-    console.log('📝 Split messages:', messages);
-
-    // 3. 验证和清理
-    messages = messages.map(msg => {
-        // 移除可能残留的标签
-        msg = msg.replace(/<[^>]+>/g, '');
-
-        // 长度限制
-        if (msg.length > 35) {
-            console.warn(`⚠️ 消息过长 (${msg.length}字)，截断`);
-            return msg.substring(0, 30) + '……';
-        }
-
-        return msg;
-    });
-
-    // 4. 数量限制
-    if (messages.length > 8) {
-        console.warn(`⚠️ 消息过多 (${messages.length}条)，截取前6条`);
-        messages = messages.slice(0, 6);
+async function getReplies(phase) {
+    if (phase === 4) {
+        return [
+            `${state.identity.name}，我记住你了。`,
+            '信号开始衰减了……',
+            '下次用这段连接代码来找我。'
+        ];
     }
 
-    console.log('✅ Final messages:', messages);
-
-    return messages;
-}
-
-/**
- * 验证消息质量，如果不合格则使用降级
- */
-function validateMessages(messages, phase) {
-    // 如果没有有效消息，使用降级
-    if (!messages || messages.length === 0) {
-        console.warn('⚠️ 无有效消息，使用降级');
-        return PHASE_INSTRUCTIONS[phase].fallback;
-    }
-
-    // 检查是否包含禁忌词（可选的额外安全措施）
-    const FORBIDDEN_KEYWORDS = ['雪鸮', '死亡', '濒危', '精神动物'];
-    const hasLeaked = messages.some(msg =>
-        FORBIDDEN_KEYWORDS.some(kw => msg.includes(kw))
-    );
-
-    if (hasLeaked) {
-        console.error('🚨 检测到秘密泄露，使用降级');
-        return PHASE_INSTRUCTIONS[phase].fallback;
-    }
-
-    return messages;
-}
-
-// ==================== API 集成 ====================
-
-async function sendToAI(userMessage, retryCount = 0) {
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), CONFIG.api.timeout);
+    const instructions = PHASE_INSTRUCTIONS[phase];
+    const local = location.origin === 'http://127.0.0.1:8787';
+    const publicEndpoint = document.querySelector('meta[name="sa-reply-endpoint"]')?.content.trim();
+    if (!local && !publicEndpoint) return instructions.fallback;
 
     try {
-        console.log(`📤 [Attempt ${retryCount + 1}] Phase ${state.currentPhase}:`, userMessage);
-
-        // 构建消息历史（只保留最近3轮）
-        const recentHistory = state.conversationHistory.slice(-6);
-        const historyMessages = recentHistory.map(msg => ({
-            role: msg.role === 'operator' ? 'user' : 'assistant',
-            content: msg.text
-        }));
-
-        const messages = [
-            { role: "system", content: SYSTEM_CORE },
-            ...historyMessages,
-            { role: "user", content: buildPrompt(userMessage, state.currentPhase) }
-        ];
-
-        const response = await fetch(CONFIG.api.endpoint, {
+        const endpoint = local ? '/api/reply' : new URL(publicEndpoint);
+        if (!local && (endpoint.protocol !== 'https:' || endpoint.username || endpoint.password)) {
+            return instructions.fallback;
+        }
+        const history = state.conversationHistory.slice(local ? -8 : -5);
+        const payload = local
+            ? { instructions: `${SYSTEM_CORE}\n\n${instructions.prompt}`, history }
+            : { phase, history };
+        const response = await fetch(endpoint, {
             method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-                'Authorization': `Bearer ${CONFIG.api.apiKey}`
-            },
-            body: JSON.stringify({
-                model: "deepseek-chat",
-                messages: messages,
-                stream: false,
-                temperature: 1.0,
-                max_tokens: 200,
-                top_p: 0.9,
-                frequency_penalty: 0.3
-            }),
-            signal: controller.signal
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload),
+            redirect: 'error',
+            signal: AbortSignal.timeout(9000)
         });
-
-        clearTimeout(timeoutId);
-
-        if (!response.ok) {
-            throw new Error(`HTTP ${response.status}`);
-        }
-
-        const data = await response.json();
-        const rawContent = data.choices[0].message.content;
-
-        // 🔧 关键修复：正确分割消息
-        let splitMessages = splitAndCleanMessages(rawContent);
-
-        // 验证质量
-        const validatedMessages = validateMessages(splitMessages, state.currentPhase);
-
-        console.log('✅ Validated output:', validatedMessages);
-
-        return validatedMessages;
-
-    } catch (error) {
-        console.error(`❌ API Error (Attempt ${retryCount + 1}):`, error);
-        clearTimeout(timeoutId);
-
-        // 重试逻辑
-        if (retryCount < CONFIG.api.maxRetries) {
-            console.log(`🔄 Retrying in ${CONFIG.api.retryDelay}ms...`);
-            await messageQueue.delay(CONFIG.api.retryDelay);
-            return sendToAI(userMessage, retryCount + 1);
-        }
-
-        // 最终降级
-        console.warn('⚠️ All retries failed, using fallback');
-        return PHASE_INSTRUCTIONS[state.currentPhase].fallback;
+        if (!response.ok) return instructions.fallback;
+        const { reply } = await response.json();
+        const messages = reply.split('|||').map(text => text.trim()).filter(Boolean).slice(0, 3);
+        const acceptable = messages.length && messages.every(text =>
+            text.length <= 35 && !/[<>（）()]|雪鸮|死亡|濒危|精神动物/u.test(text));
+        return acceptable ? messages : instructions.fallback;
+    } catch {
+        return instructions.fallback;
     }
 }
-
-// ==================== 用户交互处理 ====================
 
 async function handleSend() {
     const val = elements.userInput.value.trim();
 
     if (!val || !state.userInputEnabled || state.isProcessing) return;
 
-    // Phase 0 打断
-    if (state.currentPhase === 0) {
-        state.phase0Interrupted = true;
-    }
-
-    // 记录用户消息
     state.conversationHistory.push({ role: 'operator', text: val });
     messageQueue.add(val, true, { instant: true });
-
+    const returnFocus = elements.form.contains(document.activeElement);
     elements.userInput.value = '';
     disableUserInput();
+    elements.status.textContent = '正在等待哨兵回应。';
 
     await waitForQueueEmpty();
 
-    // Phase 推进
-    state.currentPhase++;
+    const phase = ++state.currentPhase;
+    if (phase === 4) {
+        state.identity = rememberName(state.conversationHistory);
+        state.connectionCode = createConnection(state.identity, state.conversationHistory);
+    }
 
-    // 获取 AI 回复
-    const aiMessages = await sendToAI(val);
+    loadingIndicator.show();
+    const replies = await getReplies(phase);
+    const aiMessages = [helpAt(phase), ...replies];
+    if (phase === 3 && !replies.some(text => /名字|称呼|叫你/u.test(text))) {
+        aiMessages.push('向导，我该怎么称呼你？');
+    }
 
-    // 🔧 关键修复：逐条添加消息到队列
+    // 隐藏加载指示器
+    loadingIndicator.hide();
+
+    // 逐条添加消息到队列
     for (const msg of aiMessages) {
-        // 记录到历史
         state.conversationHistory.push({ role: 'sentinel', text: msg });
-
-        // 添加到显示队列（每条消息独立显示）
         messageQueue.add(msg, false, { instant: false });
     }
 
     await waitForQueueEmpty();
+
+    // 保存对话状态
+    persistence.save();
 
     // 检查结束
     if (state.currentPhase >= 4) {
         showDialogueEnd();
     } else {
         enableUserInput();
+        elements.status.textContent = '已收到哨兵回应，可以继续回复。';
+        if (returnFocus && document.activeElement === document.body) elements.userInput.focus();
     }
 }
 
 function showDialogueEnd() {
     state.dialogueEnded = true;
     disableUserInput();
+    persistence.save();
+    elements.status.textContent = '通信结束，连接代码已生成。';
 
     setTimeout(() => {
         const endMessage = document.createElement('div');
-        endMessage.className = 'text-center py-8 text-[var(--accent)]/50 text-sm';
+        endMessage.className = 'dialogue-end-container';
         endMessage.innerHTML = `
-            <div class="mb-4">━━━━━ 信号丢失 ━━━━━</div>
-            <div class="text-xs opacity-50">SIGNAL LOST // CONNECTION TERMINATED</div>
+            <div class="dialogue-end-signal">━━━━━ 信号丢失 ━━━━━</div>
+            <div class="dialogue-end-status">SIGNAL LOST // CONNECTION TERMINATED</div>
+            <p class="mono">连接代码</p>
+            <code class="mono" style="overflow-wrap:anywhere"></code>
+            <button type="button" id="copyConnection" class="restart-btn">复制连接代码</button>
+            <button type="button" id="restartBtn" class="restart-btn">[RECONNECT // 重新连接]</button>
         `;
+        endMessage.querySelector('code').textContent = state.connectionCode;
+        endMessage.querySelector('#copyConnection').addEventListener('click', async () => {
+            try {
+                await navigator.clipboard.writeText(state.connectionCode);
+                elements.status.textContent = '连接代码已复制。';
+            } catch {
+                elements.status.textContent = '复制失败，请选中并复制上方连接代码。';
+            }
+        });
         elements.chatbox.appendChild(endMessage);
         messageQueue.scrollToBottom();
+
+        // 绑定重新开始按钮
+        document.getElementById('restartBtn').addEventListener('click', restartConversation);
     }, 1000);
+}
+
+function restartConversation() {
+    // 清除持久化数据
+    persistence.clear();
+
+    // 重置状态
+    state.currentPhase = 0;
+    state.conversationHistory = [];
+    state.userInputEnabled = false;
+    state.dialogueEnded = false;
+    state.isProcessing = false;
+    state.phase0Interrupted = false;
+    state.identity = null;
+    state.connectionCode = null;
+
+    // 清空消息队列
+    messageQueue.clear();
+
+    // 重新开始
+    startPhase0();
+}
+
+// ==================== 对话恢复 ====================
+
+function restoreConversation() {
+    const saved = persistence.load();
+    if (!saved || !Array.isArray(saved.history) || saved.history.length === 0 ||
+        !Number.isInteger(saved.phase) || saved.phase < 1 || saved.phase > 4) {
+        return false;
+    }
+
+    // 恢复状态
+    state.conversationHistory = saved.history;
+    state.currentPhase = saved.phase;
+    state.dialogueEnded = saved.phase === 4 || Boolean(saved.ended);
+    state.identity = saved.identity ?? null;
+    state.connectionCode = saved.connectionCode ?? null;
+    if (state.dialogueEnded && !state.connectionCode) {
+        state.identity = rememberName(state.conversationHistory);
+        state.connectionCode = createConnection(state.identity, state.conversationHistory);
+    }
+    state.phase0Interrupted = true; // 恢复的对话已经跳过了 Phase 0
+
+    // 重新渲染所有消息（instant 模式）
+    elements.chatbox.innerHTML = '';
+    for (const msg of saved.history) {
+        const isOperator = msg.role === 'operator';
+        const row = messageQueue.createMessageElement(msg.text, isOperator);
+        const contentEl = row.querySelector('p');
+        contentEl.textContent = msg.text;
+        elements.chatbox.appendChild(row);
+    }
+
+    messageQueue.scrollToBottom();
+
+    // 如果对话已结束，显示结束界面
+    if (state.dialogueEnded) {
+        showDialogueEnd();
+    } else {
+        enableUserInput();
+    }
+
+    if (!state.dialogueEnded) elements.status.textContent = '已恢复上次的通信，可以继续回复。';
+
+    return true;
 }
 
 // ==================== 事件监听 ====================
 
-elements.sendBtn.onclick = handleSend;
-
-elements.userInput.onkeypress = (e) => {
-    if (e.key === 'Enter' && !e.shiftKey) {
-        e.preventDefault();
-        handleSend();
-    }
-};
-
-// ==================== 初始化 ====================
-
-window.addEventListener('DOMContentLoaded', () => {
-    console.log('✨ B147 Chat System (Bug Fix Version) initialized');
-    console.log('🔧 Fixed: Message splitting with ||| delimiter');
-
-    disableUserInput();
-    setTimeout(() => {
-        startPhase0();
-    }, 500);
+elements.form.addEventListener('keydown', event => {
+    if (event.key === 'Enter' && event.isComposing) event.preventDefault();
 });
+elements.form.addEventListener('submit', event => {
+    event.preventDefault();
+    void handleSend();
+});
+
+try {
+    localStorage.removeItem('b147_api_key');
+} catch {
+    // The dialogue remains usable when browser storage is blocked.
+}
+
+disableUserInput();
+if (!restoreConversation()) void startPhase0();

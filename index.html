@@ -24,7 +24,8 @@
         width=device-width：宽度等于设备宽度
         initial-scale=1.0：初始缩放比例为 1（不缩放）
     -->
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="description" content="Signal Attenuation - 信号衰减。一次与哨兵B147的交互式通信体验。在杂讯中打捞真相。">
 
     <!-- 页面标题：显示在浏览器标签页上 -->
     <title>Signal Attenuation // Terminal Access</title>
@@ -46,8 +47,7 @@
         href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@100;300;400;700&family=Noto+Serif+SC:wght@700&family=JetBrains+Mono:wght@100;200;400&display=swap"
         rel="stylesheet">
 
-    <!-- 引入 Polyfill：确保旧浏览器支持 ES6 特性 -->
-    <script src="https://polyfill.io/v3/polyfill.min.js?features=es6"></script>
+    <!-- 注意: polyfill.io 已被移除（安全风险），现代浏览器已原生支持 ES6 -->
 
     <!-- 引入 MathJax 配置文件：配置数学公式的渲染规则 -->
     <script src="js/config.js"></script>
@@ -208,7 +208,7 @@
                     终端输入区域
                     用户在这里输入命令并发送
                 -->
-                <div class="terminal-input-area mt-6">
+                <form id="chatForm" class="terminal-input-area mt-6">
                     <!-- 终端提示符 -->
                     <span class="input-prompt">GUIDE@STATION:~$</span>
 
@@ -219,11 +219,12 @@
                         aria-label：无障碍标签，帮助屏幕阅读器理解这个元素
                     -->
                     <input type="text" id="userInput" class="command-input" placeholder="Inject Command Protocol..."
-                        aria-label="Command input field">
+                        aria-label="向哨兵发送消息" maxlength="300" enterkeyhint="send" required disabled>
 
                     <!-- 执行按钮：点击后发送消息 -->
-                    <button id="sendBtn" class="execute-btn" aria-label="Execute command">[EXECUTE]</button>
-                </div>
+                    <button type="submit" id="sendBtn" class="execute-btn" aria-label="发送消息" disabled>[EXECUTE]</button>
+                </form>
+                <p id="chatStatus" class="mono text-sm mt-2" role="status">正在接收哨兵信号，播报结束后可以回复。</p>
             </section>
 
             <!-- ========== Etiology 模块：深层动因 ========== -->
@@ -480,7 +481,7 @@
         放在 body 结束前，确保 DOM 元素已经加载完成
     -->
     <script src="js/background.js"></script> <!-- 背景动画脚本 -->
-    <script src="js/b147-chat-system.js"></script> <!-- B147 AI 聊天系统 -->
+    <script type="module" src="js/b147-chat-system.js"></script> <!-- B147 AI 聊天系统 -->
 </body>
 
 </html>
