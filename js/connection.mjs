@@ -1,6 +1,8 @@
+import { dialogueContext } from './b147-voice.mjs';
+
 const HELP = [
     '你的回信给了我方向，我抓住信号了。',
-    '信号稳了一点，我摸到那片雪了。',
+    '信号稳了一点，这回听清了。',
     '借着你的信号，我已经能自己站起来了。',
     '我找到撤离的路了。你帮到我了。'
 ];
@@ -40,7 +42,10 @@ export function rememberName(history) {
         /^[A-Z][a-z]+(?: [A-Z][a-z]+)?$/.test(bare)) &&
         !/^(?:嗯|好|啊|哦|喂|行|哈|在吗|你呢|随你|无所谓|你猜|算了|没事|不用|不必|不行|不告诉|为什么|不必知道|什么|走开|滚|收到|抱歉|离开|救命|我在|还好吗)$/u.test(bare);
     const refused = /^(?:我)?(?:不[想愿能]|不告诉|不说|不必|别问|拒绝|免了|随便|你猜|算了)/u.test(last);
-    if (givenName || (likelyBareName && !refused)) {
+    const d = dialogueContext(history);
+    const asked = history.slice(0, -1).reverse().find(entry => entry.role === 'sentinel')?.text ?? '';
+    const wantsName = /叫什么|怎么称呼|名字|叫你什么/u.test(asked);
+    if (givenName || (likelyBareName && !refused && wantsName && !d.goodbye && !d.nameDeclined)) {
         return { name: givenName ?? bare, source: 'player' };
     }
     const recent = inputs.slice().reverse();

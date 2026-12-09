@@ -31,7 +31,7 @@ jobs:
           mkdir -p _site/css _site/js _site/assets/audio _site/assets/images
           cp index-public.html _site/index.html
           cp css/{variables,base,animations,components}.css _site/css/
-          cp js/{config,background,b147-chat-system}.js js/connection.mjs _site/js/
+          cp js/{config,background,b147-chat-system}.js js/{connection,b147-voice}.mjs _site/js/
           cp assets/audio/SA.mp3 _site/assets/audio/
           cp assets/images/{apple-touch-icon,favicon-16x16,favicon-32x32}.png _site/assets/images/
       - uses: actions/upload-pages-artifact@v3

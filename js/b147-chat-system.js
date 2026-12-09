@@ -1,4 +1,5 @@
-import { createConnection, helpAt, introducedName, rememberName } from './connection.mjs?v=b147-voice';
+import { createConnection, helpAt, introducedName, rememberName } from './connection.mjs?v=b147-dialogue-v2.1';
+import { buildB147Prompt, dialogueContext, fallbackB147, readB147Reply, transcriptWindow } from './b147-voice.mjs?v=b147-dialogue-v2.1';
 
 // ==================== 配置 ====================
 
@@ -14,7 +15,7 @@ const CONFIG = {
         { text: "哨兵B147，请求与向导连接。", instant: true, delay: 0 },
         { text: "重复：哨兵B147，请求与向导连接。", delay: 2000 },
         { text: "……有人吗？", delay: 2000 },
-        { text: "有人吗有人吗有人吗，理我一下求求你求求你求求你 ˃̣̣̥ ˂̣̣̥", delay: 2000 }
+        { text: "有人的话，随便回我一个字。", delay: 2000 }
     ],
 
     persistence: {
@@ -324,121 +325,24 @@ function disableUserInput() {
 
 // ==================== PROMPT 系统 ====================
 
-const SYSTEM_CORE = `你是哨兵 B147。
-
-━━━ 铁律（绝不违反）━━━
-1. 禁止提及：雪鸮
-2. 禁止提及：精神动物死亡
-3. 禁止提及：被困原因
-4. 禁止使用：(笑)、(叹气) 等括号
-5. 禁止：任何旁白描写
-
-━━━ 输出格式（强制）━━━
-每条消息必须以 ||| 结尾
-例：第一句话|||第二句话|||
-每条 ≤ 30 字
-
-━━━ 性格 ━━━
-- 表面：犬系撒娇
-- 内核：腹黑狐狸
-- 状态：解离、神游`;
-
-const PHASE_INSTRUCTIONS = {
-    1: {
-        prompt: `━━━ 当前阶段：Phase 1 ━━━
-
-【目标】
-表达惊喜 → 请求雪花
-
-【语气】
-撒娇、轻松、急切
-
-【必须做】
-1. 对连接上表示惊喜
-2. 明确提到"雪花"
-3. 请求向导送雪花
-
-【禁止】
-- 括号旁白
-- 超过30字/条
-- 忘记 |||
-
-【示例（严格遵守此格式）】
-真的接通了？|||
-向导，我好冷……|||
-送一片雪花给我好不好？|||`,
-        fallback: [
-            "……真的接通了？",
-            "向导，我好冷……",
-            "送一片雪花给我好不好？"
-        ]
-    },
-    2: {
-        prompt: `━━━ 当前阶段：Phase 2 ━━━
-
-【目标】
-声明已感知到雪花（无论用户说什么）
-
-【语气】
-慵懒、神游、清醒
-
-【必须做】
-无论用户说什么，都要：
-1. 简短回应用户
-2. 声明"已感知到雪花"
-3. 描述精神连接的感觉
-
-【示例】
-收到信号了|||
-信号落下来的样子，像一片雪|||
-连接建立后，能同步感知|||`,
-        fallback: [
-            "……啊，收到信号了",
-            "信号落下来的样子，像一片雪",
-            "连接建立后，我能同步感知你的思维"
-        ]
-    },
-    3: {
-        prompt: `━━━ 当前阶段：Phase 3 ━━━
-
-【目标】
-询问向导的名字
-
-【语气】
-轻松、调侃、感激
-
-【必须做】
-1. 对用户的话简短反馈
-2. 明确询问名字
-3. 说明原因（稳定连接）
-
-【示例】
-恩人，你救了我一次|||
-告诉我你的名字吧|||
-知道名字后，连接会更稳定|||`,
-        fallback: [
-            "恩人，你救了我一次",
-            "告诉我你的名字吧——",
-            "知道名字后，连接会更稳定"
-        ]
-    }
-};
-
 async function getReplies(phase, givenName) {
+    const history = state.conversationHistory;
+    const knowsName = Boolean(givenName);
     if (phase === 4) {
+        const d = dialogueContext(history, knowsName);
+        if (d.goodbye || d.nameDeclined) {
+            return [helpAt(4), '好。那就说到这儿。'];
+        }
         return [
+            helpAt(4),
             state.identity.source === 'player'
-                ? `${state.identity.name}，我记住你了。`
-                : `那我就叫你${state.identity.name}吧。下次一叫你就知道是我。`,
-            '信号开始衰减了……',
-            '下次，再顺着这道信号来找我。'
+                ? `${state.identity.name}。你刚才说的，我记得。`
+                : '刚才是我在叫人。下次你也可以叫我。',
+            '信号开始衰减了……'
         ];
     }
 
-    const instructions = PHASE_INSTRUCTIONS[phase];
-    const fallback = phase === 3 && givenName
-        ? [`${givenName}。你刚才说的时候，我就记住了。`]
-        : instructions.fallback;
+    const fallback = fallbackB147(phase, history, knowsName);
     const local = location.origin === 'http://127.0.0.1:8787';
     const publicEndpoint = document.querySelector('meta[name="sa-reply-endpoint"]')?.content.trim();
     if (!local && !publicEndpoint) return fallback;
@@ -448,10 +352,10 @@ async function getReplies(phase, givenName) {
         if (!local && (endpoint.protocol !== 'https:' || endpoint.username || endpoint.password)) {
             return fallback;
         }
-        const history = state.conversationHistory.slice(local ? -8 : -5);
+        const recent = transcriptWindow(history, local ? 8 : 6);
         const payload = local
-            ? { instructions: `${SYSTEM_CORE}\n\n${instructions.prompt}`, history }
-            : { phase, history, knowsName: Boolean(givenName) };
+            ? { instructions: buildB147Prompt(phase, history, knowsName), history: recent }
+            : { phase, history: recent, knowsName };
         const response = await fetch(endpoint, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -461,11 +365,7 @@ async function getReplies(phase, givenName) {
         });
         if (!response.ok) return fallback;
         const { reply } = await response.json();
-        const messages = reply.split('|||').map(text => text.trim()).filter(Boolean).slice(0, 3);
-        if (phase === 3 && givenName && messages.some(text => /(?:告诉我|问|你)(?:[^，。？！]{0,8})(?:叫什么|的名字)|怎么称呼你|能叫你什么/u.test(text))) return fallback;
-        const acceptable = messages.length && messages.every(text =>
-            text.length <= 35 && !/[<>（）()]|雪鸮|死亡|濒危|精神动物/u.test(text));
-        return acceptable ? messages : fallback;
+        return readB147Reply(reply, history, knowsName) ?? fallback;
     } catch {
         return fallback;
     }
@@ -492,11 +392,7 @@ async function handleSend() {
 
     loadingIndicator.show();
     const givenName = introducedName(state.conversationHistory);
-    const replies = await getReplies(phase, givenName);
-    const aiMessages = [helpAt(phase), ...replies];
-    if (phase === 3 && !givenName && !replies.some(text => /名字|称呼|叫你/u.test(text))) {
-        aiMessages.push('向导，我该怎么称呼你？');
-    }
+    const aiMessages = await getReplies(phase, givenName);
 
     // 隐藏加载指示器
     loadingIndicator.hide();
@@ -522,6 +418,9 @@ async function handleSend() {
 }
 
 async function issueConnectionCode() {
+    if (location.origin === 'http://127.0.0.1:8787' && state.connectionTicket) {
+        return state.connectionTicket;
+    }
     const endpoint = document.querySelector('meta[name="sa-reply-endpoint"]')?.content.trim();
     if (!endpoint) throw new Error('Connection service unavailable');
     const response = await fetch(new URL('/connections', endpoint), {
@@ -607,7 +506,9 @@ async function showDialogueEnd(openAutomatically = true) {
         try {
             if (!state.connectionCode) {
                 state.connectionCode = await issueConnectionCode();
-                const line = `记住这串连接代码：${state.connectionCode}。下次用它来找我。`;
+                const line = state.connectionCode.startsWith('SA1-')
+                    ? '连接代码在下面。你想再接线，记得收好。'
+                    : `记住这串连接代码：${state.connectionCode}。下次用它来找我。`;
                 state.conversationHistory.push({ role: 'sentinel', text: line });
                 messageQueue.add(line, false, { instant: true });
                 persistence.save();
