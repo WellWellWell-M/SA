@@ -1,5 +1,5 @@
-import { createConnection, helpAt, introducedName, rememberName } from './connection.mjs?v=b147-dialogue-v2.1';
-import { buildB147Prompt, dialogueContext, fallbackB147, fallbackB147Closing, formatB147Closing, readB147Closing, readB147Reply, transcriptWindow } from './b147-voice.mjs?v=b147-dialogue-v2.3';
+import { createConnection, helpAt, introducedName, rememberName, planConnection, nameQuestion, SNOW_REVEAL, NAME_QUESTION, MAX_CONNECTION_TURNS } from './connection.mjs?v=b147-dialogue-v3';
+import { buildB147Prompt, buildStoryPrompt, dialogueContext, fallbackB147, fallbackB147Closing, fallbackStory, formatB147Closing, readB147Closing, readB147Reply, transcriptWindow } from './b147-voice.mjs?v=b147-dialogue-v3';
 
 // ==================== 配置 ====================
 
@@ -15,7 +15,7 @@ const CONFIG = {
         { text: "哨兵B147，请求与向导连接。", instant: true, delay: 0 },
         { text: "重复：哨兵B147，请求与向导连接。", delay: 2000 },
         { text: "……有人吗？", delay: 2000 },
-        { text: "有人的话，随便回我一个字。", delay: 2000 }
+        { text: "向导，能给我一片雪花吗？", delay: 2000 }
     ],
 
     persistence: {
@@ -28,6 +28,7 @@ const CONFIG = {
 
 const state = {
     currentPhase: 0,
+    flowVersion: 2,
     conversationHistory: [],
     userInputEnabled: false,
     dialogueEnded: false,
@@ -47,6 +48,7 @@ const persistence = {
             const data = {
                 history: state.conversationHistory,
                 phase: state.currentPhase,
+                flowVersion: state.flowVersion,
                 ended: state.dialogueEnded,
                 identity: state.identity,
                 connectionCode: state.connectionCode,
@@ -341,11 +343,12 @@ function scriptedFarewell(history, knowsName) {
     ];
 }
 
-async function getReplies(phase, givenName) {
+async function getReplies(phase, givenName, story = '') {
     const history = state.conversationHistory;
     const knowsName = Boolean(givenName);
     const closing = phase === 4;
-    const fallback = closing ? fallbackB147Closing(history, knowsName) : fallbackB147(phase, history, knowsName);
+    const fallback = story ? fallbackStory(story, history) :
+        closing ? fallbackB147Closing(history, knowsName) : fallbackB147(phase, history, knowsName);
     const local = location.origin === 'http://127.0.0.1:8787';
     const publicEndpoint = document.querySelector('meta[name="sa-reply-endpoint"]')?.content.trim();
     if (!local && !publicEndpoint) return fallback;
@@ -355,10 +358,10 @@ async function getReplies(phase, givenName) {
         if (!local && (endpoint.protocol !== 'https:' || endpoint.username || endpoint.password)) {
             return fallback;
         }
-        const recent = transcriptWindow(history, local ? 8 : 6, closing ? 4 : 3);
+        const recent = transcriptWindow(history, local ? 8 : 6, closing || story ? 4 : 3);
         const payload = local
-            ? { instructions: buildB147Prompt(phase, history, knowsName), history: recent }
-            : { phase, history: recent, knowsName };
+            ? { instructions: story ? buildStoryPrompt(story, history, knowsName) : buildB147Prompt(phase, history, knowsName), history: recent }
+            : { phase, history: recent, knowsName, ...(story ? { story } : {}) };
         const response = await fetch(endpoint, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -368,7 +371,8 @@ async function getReplies(phase, givenName) {
         });
         if (!response.ok) return fallback;
         const { reply } = await response.json();
-        const parsed = closing ? readB147Closing(reply, history, knowsName) : readB147Reply(reply, history, knowsName);
+        const parsed = closing ? readB147Closing(reply, history, knowsName, Boolean(story)) :
+            readB147Reply(reply, history, knowsName, Boolean(story));
         return parsed ?? fallback;
     } catch {
         return fallback;
@@ -388,7 +392,12 @@ async function handleSend() {
 
     await waitForQueueEmpty();
 
-    const phase = ++state.currentPhase;
+    const round = ++state.currentPhase;
+    if (state.flowVersion === 2) {
+        await playStoryTurn(returnFocus);
+        return;
+    }
+    const phase = round;
     if (phase === 4) {
         state.identity = rememberName(state.conversationHistory);
         state.connectionTicket = createConnection(state.identity, state.conversationHistory);
@@ -422,6 +431,42 @@ async function handleSend() {
         enableUserInput();
         if (returnFocus && document.activeElement === document.body) elements.userInput.focus();
     }
+}
+
+async function playStoryTurn(returnFocus) {
+    const flow = planConnection(state.conversationHistory);
+    const queue = text => {
+        state.conversationHistory.push({ role: 'sentinel', text });
+        messageQueue.add(text, false);
+    };
+    loadingIndicator.show();
+    const replyTask = getReplies(flow.end ? 4 : flow.reveal ? 1 : 3, flow.name, flow.story);
+    if (flow.end) {
+        state.identity = flow.identity;
+        state.connectionTicket = createConnection(flow.identity, state.conversationHistory, 2);
+        state.dialogueEnded = true;
+        const codeTask = issueConnectionCode().catch(() => null);
+        loadingIndicator.hide();
+        if (flow.reveal) queue(SNOW_REVEAL);
+        if (flow.identity.source === 'nickname' && flow.identity.name !== '向导') {
+            queue(`那我记你作「${flow.identity.name}」。`);
+        }
+        await waitForQueueEmpty();
+        persistence.save();
+        await showDialogueEnd(true, replyTask, codeTask);
+        return;
+    }
+    const lines = await replyTask;
+    loadingIndicator.hide();
+    if (flow.reveal) queue(SNOW_REVEAL);
+    const usable = lines.filter(line => !nameQuestion(line) && !(flow.reveal && /精神图景.{0,10}雪花/u.test(line)));
+    usable.slice(0, flow.reveal || flow.askName ? 1 : 2).forEach(queue);
+    if (flow.askName) queue(NAME_QUESTION);
+    if (!flow.reveal && !flow.askName && !usable.length) queue(fallbackStory(flow.story, state.conversationHistory)[0]);
+    await waitForQueueEmpty();
+    persistence.save();
+    enableUserInput();
+    if (returnFocus && document.activeElement === document.body) elements.userInput.focus();
 }
 
 async function issueConnectionCode() {
@@ -490,8 +535,8 @@ async function showDialogueEnd(openAutomatically = true, closingTask = null, cod
     state.dialogueEnded = true;
     disableUserInput();
     if (!state.connectionCode && !state.connectionTicket) {
-        state.identity = rememberName(state.conversationHistory);
-        state.connectionTicket = createConnection(state.identity, state.conversationHistory);
+        state.identity = state.flowVersion === 2 ? planConnection(state.conversationHistory).identity : rememberName(state.conversationHistory);
+        state.connectionTicket = createConnection(state.identity, state.conversationHistory, state.flowVersion);
     }
     persistence.save();
 
@@ -558,6 +603,7 @@ function restartConversation() {
 
     // 重置状态
     state.currentPhase = 0;
+    state.flowVersion = 2;
     state.conversationHistory = [];
     state.userInputEnabled = false;
     state.dialogueEnded = false;
@@ -580,14 +626,15 @@ function restartConversation() {
 function restoreConversation() {
     const saved = persistence.load();
     if (!saved || !Array.isArray(saved.history) || saved.history.length === 0 ||
-        !Number.isInteger(saved.phase) || saved.phase < 1 || saved.phase > 4) {
+        !Number.isInteger(saved.phase) || saved.phase < 1 || saved.phase > (saved.flowVersion === 2 ? MAX_CONNECTION_TURNS : 4)) {
         return false;
     }
 
     // 恢复状态
     state.conversationHistory = saved.history;
     state.currentPhase = saved.phase;
-    state.dialogueEnded = saved.phase === 4 || Boolean(saved.ended);
+    state.flowVersion = saved.flowVersion === 2 ? 2 : 1;
+    state.dialogueEnded = (state.flowVersion === 1 && saved.phase === 4) || Boolean(saved.ended);
     state.identity = saved.identity ?? null;
     state.connectionCode = saved.connectionCode ?? null;
     state.connectionTicket = saved.connectionTicket ?? null;

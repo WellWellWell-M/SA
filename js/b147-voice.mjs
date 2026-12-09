@@ -52,6 +52,33 @@ export function transcriptWindow(history, limit = 8, operatorLimit = 3) {
     return history.filter((_, i) => pinned.has(i));
 }
 
+export const STORY_TURNS = ['reveal', 'ask', 'continue', 'close'];
+const STORY_ROLE = `你是困在任务里的哨兵B147，正在与陌生向导接线。你只敢先讨一片雪花：对方看到「雪花」后只要继续回话，你就直接在对方的精神图景里看见雪花，连接已经帮到你。不论对方有没有答应送，都不说成对方主动送来的。不揭精神体或困境原因，不声称能任意翻看对方的想法。
+让人物说话，不讲系统原理。你会拿规程或小事挡一下；有人听出来你在逞强，你会试探对方听到了多少，再漏一点真的。譬如：玩家「你叫了那么多遍，还说不急？」你「前三遍是按规程。后面的你也听见了？」玩家「都听见了」你「那你挺沉得住气。我到第三遍就以为这东西坏了。」只参考这种接话方式，不复述。
+先接对方实际说的事。不强迫帮忙、不替对方写心理、不冒称亲密关系，不问已给或拒绝给出的名字。只写中文对白，以 ||| 分隔，最多两条，每条至多30字，不要括号或旁白。`;
+export function buildStoryPrompt(story, history, knowsName = false) {
+    const latest = history.filter(m => m.role === 'operator').at(-1)?.text ?? '';
+    const line = {
+        reveal: '系统已另发一句，明确说你直接在向导的精神图景里看见雪花。不必再重复。先接刚刚那句，可轻轻带出帮助的实际变化，不问名字。',
+        ask: '先承接刚才的话。程序随后会替你问一次怎么称呼，你不要重复问。别虚构对方已经答应送雪。',
+        continue: '连接已稳定一点。回答最新问题；可以承认自己只看见了雪，说一个当下真实的小变化。不要问名字，也不要说通话已结束。',
+        close: '现在要告别。只写一条中文短消息，用本局的真实细节自然收尾，尽量让对方记住B147或知道下次怎么接线。末尾用「这串」「这组」「连接码」或「接线码」引出凭据；程序会另填真实短码。别写号码、占位符、新问题，别要求玩家再答，也不要替玩家起代号。'
+    }[story];
+    return [STORY_ROLE, line, knowsName ? '对方已经报过称呼，不再问。' : '', /不给|不救|不帮/u.test(latest) ? '对方不愿提供帮助；别再开口讨，不把看到的雪写成礼物。' : ''].filter(Boolean).join('\n\n');
+}
+export function fallbackStory(story, history) {
+    const last = history.filter(m => m.role === 'operator').at(-1)?.text ?? '';
+    if (story === 'close') {
+        if (/下次别.{0,8}喊/u.test(last)) return '那你下次回快点。记住我，再用这串';
+        return fallbackB147Closing(history);
+    }
+    if (/还能看到|还能看见|看见什么|看见别的/u.test(last)) return ['刚才只看见雪。别的没看清。'];
+    if (/找到路|能走|撤离/u.test(last)) return ['能动了。我找找能下去的地方。'];
+    if (/怎么|为什么|没给|真看见/u.test(last)) return ['你在回我，连接就没断。没要你真的递过来。'];
+    if (/不给|不救|不帮/u.test(last)) return ['我知道。没当成是你送的。'];
+    return [story === 'reveal' || story === 'ask' ? '刚才指头都是僵的。现在能动了。' : '我听见了。比刚才清楚点。'];
+}
+
 export function buildB147Prompt(phase, history, knowsName = false, variant = 'samples') {
     const d = dialogueContext(history, knowsName);
     const notes = [
@@ -90,10 +117,10 @@ export function fallbackB147Closing(history, knowsName = false) {
     return '信号快断了。下回接线用这串';
 }
 
-export function readB147Closing(raw, history, knowsName = false) {
-    const lines = readB147Reply(raw, history, knowsName);
+export function readB147Closing(raw, history, knowsName = false, story = false) {
+    const lines = readB147Reply(raw, history, knowsName, story);
     if (lines?.length !== 1 || !/这串|这组|这行|连接码|接线码/u.test(lines[0]) ||
-        /[A-Za-z0-9？?「」『』【】\[\]{}]|占位|实际号码/u.test(lines[0])) return null;
+        /[A-Za-z0-9？?「」『』【】\[\]{}]|占位|实际号码/u.test(lines[0].replace(/(?<![A-Za-z0-9])B147(?![A-Za-z0-9])/gu, ""))) return null;
     return lines[0].replace(/[。！!：:…，,；;\s]+$/u, '');
 }
 
@@ -101,7 +128,7 @@ export function formatB147Closing(lead, code) {
     return /^[A-Z]{2}\d{4}$/.test(code) ? `${lead}：${code}` : `${lead}，在下面。`;
 }
 
-export function readB147Reply(raw, history, knowsName = false) {
+export function readB147Reply(raw, history, knowsName = false, story = false) {
     if (typeof raw !== 'string') return null;
     const d = dialogueContext(history, knowsName);
     const lines = raw.split('|||').map(line => line.trim()).filter(Boolean);
@@ -109,8 +136,9 @@ export function readB147Reply(raw, history, knowsName = false) {
         if ([...line].length > 30 || /[<>（）()\n\r]|雪鸮|精神动物|濒危|^(?:B147|哨兵|玩家|向导)[：:]/u.test(line)) return false;
         if ((d.knowsName || d.nameDeclined || d.goodbye) &&
             /叫什么(?:名字)?[？?]|怎么称呼|如何称呼|能叫你什么|告诉我.{0,5}名字|(?:问|知道|告诉我|能说).{0,6}(?:名[字称]|姓[名氏])|你(?:的)?名字[是呢？?]|你是(?:叫|名字)/u.test(line)) return false;
-        if ((!d.sentSnow || d.declined) &&
+        if (!story && (!d.sentSnow || d.declined) &&
             /(?:摸到|看见|收到|感(?:觉|应|知)到|接住|接到|握住).{0,6}(?:雪花|那片雪|一片雪|你.{0,3}雪)|(?:摸到|收到|接到)雪|雪(?:花)?(?:落|挂|贴)在(?:我|睫毛)/u.test(line)) return false;
+        if (story && /你(?:刚才|真的|主动)?(?:送给我|送我|给我)(?:了)?(?:一片|那片)?雪|谢谢你(?:送|给).{0,4}雪/u.test(line) && !d.sentSnow) return false;
         if ((d.declined || d.goodbye) &&
             /(?:再|必须|一定|拜托|能不能|请你|帮我|要不).{0,6}(?:送|给|救)|送(?:给)?我.{0,5}雪|给我.{0,4}雪/u.test(line)) return false;
         return true;

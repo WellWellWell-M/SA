@@ -56,19 +56,64 @@ export function rememberName(history) {
     return { name: recent.some(input => /[\p{L}\p{N}]/u.test(input)) ? '回声' : '微光', source: 'nickname' };
 }
 
+export const MAX_CONNECTION_TURNS = 7;
+export const SNOW_REVEAL = '我在你的精神图景里，直接看见了雪花。';
+export const NAME_QUESTION = '你怎么称呼？';
+export const nameQuestion = text => /怎么称呼|叫什么名字|能叫你什么|可以叫你什么/u.test(text);
+
+export function planConnection(history) {
+    const inputs = history.filter(m => m.role === 'operator');
+    const last = inputs.at(-1)?.text.trim() ?? '';
+    const round = inputs.length;
+    const d = dialogueContext(history);
+    const asked = history.some(m => m.role === 'sentinel' && nameQuestion(m.text));
+    let name = introducedName(history);
+    if (!name && !d.nameDeclined) {
+        for (let i = history.length - 1; i > 0; i--) {
+            if (history[i].role !== 'operator' || history[i-1].role !== 'sentinel' ||
+                !nameQuestion(history[i-1].text)) continue;
+            const candidate = rememberName(history.slice(0, i+1));
+            if (candidate.source === 'player') name = candidate.name;
+            break;
+        }
+    }
+    const leadText = inputs.map(m => m.text).join('。');
+    const noAlias = /(?:别|不要)给我起(?:名字|外号|代号)|别叫我任何名字/u.test(leadText);
+    const refusesName = noAlias || d.nameDeclined || /不报(?:名|名字)|名字不报|不留名/u.test(leadText);
+    const asksMore = /[?？]|为什么|怎么(?:会|能|看到|做到)|什么原理|然后呢|你(?:真|也)能|你(?:还|能)看见什么/u.test(last);
+    const leaving = d.goodbye || /(?:^|[。！，,；])\s*(?:我)?(?:得|该|要|先)走了|下次再(?:聊|见)|先(?:挂|断)了/u.test(last);
+    const settled = Boolean(name || refusesName);
+    const end = round >= MAX_CONNECTION_TURNS || leaving || (round >= 2 && settled && !asksMore);
+    const askName = !end && !settled && !asked && !asksMore && (round > 1 || !/没(?:有)?(?:下)?雪/u.test(last));
+    const identity = name && !refusesName ? { name, source: 'player' }
+        : noAlias ? { name: '向导', source: 'anonymous' }
+        : { name: contextualCallsign(leadText), source: 'nickname' };
+    return { round, reveal: round === 1, end, askName, name, refusesName, identity,
+        story: end ? 'close' : askName ? 'ask' : round === 1 ? 'reveal' : 'continue' };
+}
+
+function contextualCallsign(text) {
+    if (/路过|路人/u.test(text)) return '路过';
+    if (/灯罩裂|灯罩破|裂.*灯罩/u.test(text)) return '裂灯';
+    if (/绿灯/u.test(text)) return '绿灯';
+    if (/(?:盏|提着|手里有).*灯/u.test(text)) return '提灯';
+    if (/风声/u.test(text)) return '听风';
+    return '向导';
+}
+
 export function helpAt(phase) {
     return HELP[phase - 1];
 }
 
-export function createConnection(identity, history) {
+export function createConnection(identity, history, version = 1) {
     const interaction = history.filter(({ role }) => role === 'operator')
         .map(({ text }) => {
             const index = NICKNAMES.findIndex(([pattern]) => pattern.test(text));
             return index < 0 ? 'x' : String(index);
-        }).slice(0, 4).join('');
+        }).slice(0, version === 2 ? MAX_CONNECTION_TURNS : 4).join('');
     const random = globalThis.crypto.getRandomValues(new Uint8Array(16));
     const id = Array.from(random, byte => byte.toString(16).padStart(2, '0')).join('');
-    const payload = new TextEncoder().encode(JSON.stringify([id, identity.name, identity.source, interaction]));
+    const payload = new TextEncoder().encode(JSON.stringify([id, identity.name, identity.source, interaction, ...(version === 2 ? [2] : [])]));
     return 'SA1-' + btoa(String.fromCharCode(...payload)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
@@ -78,17 +123,21 @@ export function decodeConnection(code) {
     try {
         const encoded = normalized.slice(4).replace(/-/g, '+').replace(/_/g, '/');
         const bytes = Uint8Array.from(atob(encoded), char => char.charCodeAt(0));
-        const [id, name, source, interaction, ...extra] = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
-        if (extra.length || typeof id !== 'string' || !/^[a-f0-9]{32}$/.test(id) ||
-            typeof name !== 'string' || cleanName(name) !== name ||
-            !['player', 'nickname'].includes(source) ||
-            typeof interaction !== 'string' || !/^[x0-4]{0,4}$/.test(interaction)) throw new Error();
+        const [id, name, source, interaction, version, ...extra] = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+        const extended = version === 2;
+        const validName = typeof name === 'string' && (cleanName(name) === name ||
+            (extended && name === '向导' && source !== 'player'));
+        const validTurns = typeof interaction === 'string' &&
+            (extended ? /^[x0-4]{1,7}$/.test(interaction) : /^[x0-4]{0,4}$/.test(interaction));
+        if (extra.length || (version !== undefined && !extended) || typeof id !== 'string' || !/^[a-f0-9]{32}$/.test(id) ||
+            !validName || !(extended ? ['player', 'nickname', 'anonymous'] : ['player', 'nickname']).includes(source) ||
+            !validTurns) throw new Error();
         const themes = ['冰雪', '灯光或温暖', '抗拒', '关心或援助', '追问信息'];
         const turns = Array.from(interaction, (tag, index) => ({
             theme: themes[tag] ?? '其他回应',
-            effect: HELP[index]
+            effect: extended ? (index === 0 ? '在向导的精神图景中直接看见雪花。' : null) : HELP[index]
         }));
-        return { id, name, source, npc: 'B147', helped: true, outcome: HELP.at(-1), turns };
+        return { id, name, source, npc: 'B147', helped: true, outcome: extended ? '向导的回信传来了雪花意象，接线结束。' : HELP.at(-1), turns, ...(extended ? { version: 2 } : {}) };
     } catch {
         throw new Error('无效的连接代码');
     }
