@@ -1,6 +1,6 @@
-import { createConnection } from './connection.mjs?v=b147-dialogue-v5.5.6';
-import { transcriptWindow } from './b147-voice.mjs?v=b147-dialogue-v5.5.6';
-import { freshTurnState, validTurnState, turnPlan, buildTurnPrompt, readModelTurn, applyModelTurn, isReplyRevision, replyRevisionNote, exportSessionMemory } from './b147-turn.mjs?v=b147-dialogue-v5.5.6';
+import { createConnection } from './connection.mjs?v=b147-dialogue-v5.5.7';
+import { transcriptWindow } from './b147-voice.mjs?v=b147-dialogue-v5.5.7';
+import { freshTurnState, validTurnState, turnPlan, buildTurnPrompt, readModelTurn, applyModelTurn, isReplyRevision, replyRevisionNote, exportSessionMemory } from './b147-turn.mjs?v=b147-dialogue-v5.5.7';
 const onPreviewPage=(location.pathname ?? '/model-preview/').split('/').includes('model-preview');
 
 // ==================== 配置 ====================
@@ -545,12 +545,26 @@ async function showDialogueEnd(openAutomatically = true) {
             if (!state.connectionCode) {
                 state.connectionCode = await issueConnectionCode();
                 if (state.closingLead) {
-                    // The entire lead is from the model; only the actual code is appended.
+                    // Only append the code inline if the final line actually introduces it; otherwise emit a clear separate bubble.
                     const code=state.connectionCode;
                     const lead=state.closingLead;
-                    const line=/^[A-Z]{2}\d{4}$/.test(code) ? lead.replace(/[。！!，,、；;：:…—\-\s]+$/u,'')+'：'+code : lead;
-                    state.conversationHistory.push({role:'sentinel',text:line});
-                    messageQueue.add(line,false);
+                    const looksLikeCodeLead=/(?:连接码|接线码|连接代号|连接凭据|凭据|这串|这组|留着这|用这|这个码)/u.test(lead);
+                    if (/^[A-Z]{2}\d{4}$/.test(code)) {
+                        if (looksLikeCodeLead) {
+                            const line=lead.replace(/[。！!，,、；;：:…—\-\s]+$/u,'')+'：'+code;
+                            state.conversationHistory.push({role:'sentinel',text:line});
+                            messageQueue.add(line,false);
+                        } else {
+                            state.conversationHistory.push({role:'sentinel',text:lead});
+                            messageQueue.add(lead,false);
+                            const codeLine='连接代号：'+code;
+                            state.conversationHistory.push({role:'sentinel',text:codeLine});
+                            messageQueue.add(codeLine,false);
+                        }
+                    } else {
+                        state.conversationHistory.push({role:'sentinel',text:lead});
+                        messageQueue.add(lead,false);
+                    }
                     persistence.save();
                     await waitForQueueEmpty();
                 } else {
