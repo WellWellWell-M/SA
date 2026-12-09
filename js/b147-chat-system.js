@@ -1,6 +1,6 @@
-import { createConnection } from './connection.mjs?v=b147-dialogue-v5.5.8';
-import { transcriptWindow } from './b147-voice.mjs?v=b147-dialogue-v5.5.8';
-import { freshTurnState, validTurnState, turnPlan, buildTurnPrompt, readModelTurn, applyModelTurn, isReplyRevision, replyRevisionNote, exportSessionMemory } from './b147-turn.mjs?v=b147-dialogue-v5.5.8';
+import { createConnection } from './connection.mjs?v=b147-dialogue-v5.5.9';
+import { transcriptWindow } from './b147-voice.mjs?v=b147-dialogue-v5.5.9';
+import { freshTurnState, validTurnState, turnPlan, buildTurnPrompt, readModelTurn, applyModelTurn, isReplyRevision, replyRevisionNote, exportSessionMemory } from './b147-turn.mjs?v=b147-dialogue-v5.5.9';
 const onPreviewPage=(location.pathname ?? '/model-preview/').split('/').includes('model-preview');
 
 // ==================== 配置 ====================
@@ -15,9 +15,9 @@ const CONFIG = {
 
     phase0Messages: [
         { text: "哨兵B147，请求与向导连接。", instant: true, delay: 0 },
-        { text: "重复：哨兵B147，请求与向导连接。", delay: 2000 },
+        { text: "重复，哨兵B147，请求与向导连接。", delay: 2000 },
         { text: "……有人吗？", delay: 2000 },
-        { text: "有人的话，回我一句。", delay: 2000 }
+        { text: "没有的话算了，我也就试试", delay: 2000 }
     ],
 
     persistence: {
