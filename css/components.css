@@ -766,6 +766,7 @@
 .connection-dialog {
     box-sizing: border-box;
     width: min(25rem, calc(100% - 2rem));
+    margin: auto;
     padding: 1rem;
     background: #080d0a;
     color: var(--primary);
