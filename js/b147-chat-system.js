@@ -91,8 +91,7 @@ const elements = {
     chatbox: document.getElementById('chatbox'),
     userInput: document.getElementById('userInput'),
     sendBtn: document.getElementById('sendBtn'),
-    form: document.getElementById('chatForm'),
-    status: document.getElementById('chatStatus')
+    form: document.getElementById('chatForm')
 };
 
 // ==================== 加载指示器 ====================
@@ -273,7 +272,6 @@ const messageQueue = new MessageQueue();
 async function startPhase0() {
     state.currentPhase = 0;
     disableUserInput();
-    elements.status.textContent = '正在接收哨兵信号，播报结束后可以回复。';
     elements.chatbox.innerHTML = '';
 
     for (let i = 0; i < CONFIG.phase0Messages.length; i++) {
@@ -290,7 +288,6 @@ async function startPhase0() {
 
     if (!state.phase0Interrupted) {
         enableUserInput();
-        elements.status.textContent = '信号已接通，可以回复。';
     }
 }
 
@@ -474,7 +471,6 @@ async function handleSend() {
     const returnFocus = elements.form.contains(document.activeElement);
     elements.userInput.value = '';
     disableUserInput();
-    elements.status.textContent = '正在等待哨兵回应。';
 
     await waitForQueueEmpty();
 
@@ -510,7 +506,6 @@ async function handleSend() {
         showDialogueEnd();
     } else {
         enableUserInput();
-        elements.status.textContent = '已收到哨兵回应，可以继续回复。';
         if (returnFocus && document.activeElement === document.body) elements.userInput.focus();
     }
 }
@@ -519,7 +514,6 @@ function showDialogueEnd() {
     state.dialogueEnded = true;
     disableUserInput();
     persistence.save();
-    elements.status.textContent = '通信结束，连接代码已生成。';
 
     setTimeout(() => {
         const endMessage = document.createElement('div');
@@ -529,16 +523,17 @@ function showDialogueEnd() {
             <div class="dialogue-end-status">SIGNAL LOST // CONNECTION TERMINATED</div>
             <p class="mono">连接代码</p>
             <code class="mono" style="overflow-wrap:anywhere"></code>
-            <button type="button" id="copyConnection" class="restart-btn">复制连接代码</button>
+            <button type="button" id="copyConnection" class="restart-btn">[COPY CODE]</button>
             <button type="button" id="restartBtn" class="restart-btn">[RECONNECT // 重新连接]</button>
         `;
         endMessage.querySelector('code').textContent = state.connectionCode;
-        endMessage.querySelector('#copyConnection').addEventListener('click', async () => {
+        const copyButton = endMessage.querySelector('#copyConnection');
+        copyButton.addEventListener('click', async () => {
             try {
                 await navigator.clipboard.writeText(state.connectionCode);
-                elements.status.textContent = '连接代码已复制。';
+                copyButton.textContent = '[COPIED]';
             } catch {
-                elements.status.textContent = '复制失败，请选中并复制上方连接代码。';
+                copyButton.textContent = '[COPY CODE MANUALLY]';
             }
         });
         elements.chatbox.appendChild(endMessage);
@@ -610,7 +605,6 @@ function restoreConversation() {
         enableUserInput();
     }
 
-    if (!state.dialogueEnded) elements.status.textContent = '已恢复上次的通信，可以继续回复。';
 
     return true;
 }
