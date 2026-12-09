@@ -60,3 +60,18 @@ test('explicit name then farewell uses the name in the model line and no made-up
  a.accept(q,'end',['小满，下回别等我先喊。想接线就用这串。']);
  assert.ok(responseShape(q.allowed).properties.advance.enum.includes('end'));
 });
+
+test('the same refusal routes by what B147 last asked for',()=>{
+ const phrase='不给。我只是路过。';
+ const nicked={...freshTurnState(),stage:'name',nameAsked:true};
+ const named=turnPlan(nicked,[b('我怎么称呼你？'),op(phrase)]);
+ assert.equal(named.kind,'name_refusal');
+ assert.deepEqual(named.allowed,['hold','nudge','set_alias']);
+ assert.match(buildTurnPrompt(named),/是在拒绝留名，不是在谈雪/);
+ assert.ok(readModelTurn({advance:'nudge',messages:['真的不给吗？','可我真的很想知道。'],label:''},named));
+ assert.ok(readModelTurn({advance:'set_alias',messages:['不说也行。那就叫你路过的向导吧。'],label:'路过的向导'},named));
+ const snow=turnPlan({...freshTurnState(),stage:'heal'},[b('能给我一片雪花吗？'),op(phrase)]);
+ assert.notEqual(snow.kind,'name_refusal');
+ assert.ok(!snow.allowed.includes('nudge')&&!snow.allowed.includes('set_alias'));
+ assert.ok(readModelTurn({advance:'heal',messages:['不给也没关系。我直接在你的精神图景里瞥见了一片雪。'],label:''},snow));
+});
