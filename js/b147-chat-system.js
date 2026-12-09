@@ -1,6 +1,6 @@
-import { createConnection } from './connection.mjs?v=b147-dialogue-v5.5.10';
-import { transcriptWindow } from './b147-voice.mjs?v=b147-dialogue-v5.5.10';
-import { freshTurnState, validTurnState, turnPlan, buildTurnPrompt, readModelTurn, applyModelTurn, isReplyRevision, replyRevisionNote, exportSessionMemory } from './b147-turn.mjs?v=b147-dialogue-v5.5.10';
+import { createConnection } from './connection.mjs?v=b147-dialogue-v5.5.11';
+import { transcriptWindow } from './b147-voice.mjs?v=b147-dialogue-v5.5.11';
+import { freshTurnState, validTurnState, turnPlan, buildTurnPrompt, readModelTurn, applyModelTurn, isReplyRevision, replyRevisionNote, exportSessionMemory } from './b147-turn.mjs?v=b147-dialogue-v5.5.11';
 const onPreviewPage=(location.pathname ?? '/model-preview/').split('/').includes('model-preview');
 
 // ==================== 配置 ====================
@@ -350,7 +350,7 @@ async function fetchModelTurn(plan, history) {
         if (original) recent.splice(plan.kind==='repair'?1:0, 1, original);
     }
     const started=Date.now();
-    const limit=local ? 9000 : onPreviewPage ? 20000 : 22000;
+    const limit=local ? 9000 : onPreviewPage ? 20000 : 26000;
     async function request(revision='') {
         const payload = local ? {instructions:[buildTurnPrompt(plan),replyRevisionNote(revision)].filter(Boolean).join('\n\n'),history:recent}
             : {phase:1, turn:state.turnState, lane:onPreviewPage?'preview':'public', history:recent, ...(revision ? {revision} : {})};
