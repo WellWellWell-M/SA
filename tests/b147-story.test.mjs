@@ -1,18 +1,20 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createConnection, decodeConnection, planConnection, SNOW_REQUEST, HEAL_NOTICE, SNOW_REVEAL, NAME_QUESTION } from '../js/connection.mjs';
+import { createConnection, decodeConnection, planConnection, identityNote, ALIAS_OFFER, SNOW_REQUEST, HEAL_NOTICE, SNOW_REVEAL, NAME_QUESTION } from '../js/connection.mjs';
 import { buildStoryPrompt, readB147Reply, readB147Closing } from '../js/b147-voice.mjs';
 const op=text=>({role:'operator',text});
 const b=text=>({role:'sentinel',text});
 function route() {
     const history=[];
+    let identity=null;
     const send=text=>{
         history.push(op(text));
-        const step=planConnection(history);
+        const step=planConnection(history, identity);
         if(step.requestSnow) history.push(b(SNOW_REQUEST));
         if(step.reveal) history.push(b(HEAL_NOTICE),b(SNOW_REVEAL));
         if(step.askName) history.push(b(NAME_QUESTION));
         if(step.retryName) history.push(b(step.retryName));
+        if(step.establish) { identity=step.identity; history.push(b(identityNote(identity))); }
         return step;
     };
     return {history,send};
@@ -30,10 +32,12 @@ test('first reply requests snow; only the next reply heals, then shows the visio
     assert.equal(second.end,false);
     assert.deepEqual(r.history.slice(-3),[b(HEAL_NOTICE),b(SNOW_REVEAL),b(NAME_QUESTION)]);
     const third=r.send('名字不报。我得走了。');
-    assert.equal(third.end,true);
+    assert.equal(third.end,false);
+    assert.equal(third.establish,true);
     assert.equal(third.retryName,null);
     assert.deepEqual(third.identity,{name:'路过',source:'nickname'});
-    assert.equal(decodeConnection(createConnection(third.identity,r.history,2)).turns.length,3);
+    assert.equal(r.send('好，再见。').end,true);
+    assert.equal(decodeConnection(createConnection(third.identity,r.history,2)).turns.length,4);
 });
 test('a conversation with follow-up does not finish before the name beat',()=>{
     const r=route();
@@ -58,8 +62,10 @@ test('two ambiguous replies get distinct nudges before a grounded callsign',()=>
     assert.equal(one.end,false);
     assert.equal(two.end,false);
     const done=r.send('少打听。');
-    assert.equal(done.end,true);
+    assert.equal(done.end,false);
+    assert.equal(done.establish,true);
     assert.equal(done.identity.name,'路过');
+    assert.equal(r.send('行。').end,true);
 });
 test('trying to leave on the first reply cannot skip the snow and identity turns',()=>{
     const r=route();
@@ -70,9 +76,9 @@ test('trying to leave on the first reply cannot skip the snow and identity turns
     assert.equal(second.askName,true);
     assert.equal(r.send('不要给我起外号，我得走了。').identity.source,'anonymous');
 });
-test('even a sustained question route has time for two nudges and ends by seven',()=>{
+test('even a sustained question route has time for two nudges and ends on eight after reconfirming the callsign',()=>{
     const r=route();
-    for (let i=1;i<=6;i++) assert.equal(r.send('为什么？').end,false,`turn ${i}`);
+    for (let i=1;i<=7;i++) assert.equal(r.send('为什么？').end,false,`turn ${i}`);
     assert.equal(r.send('为什么？').end,true);
 });
 test('old tickets and the model guard still work',()=>{
@@ -83,4 +89,31 @@ test('old tickets and the model guard still work',()=>{
     assert.equal(readB147Reply('谢谢你送给我的雪。',h,false,true),null);
     assert.equal(readB147Closing('下次用这串：AB1129',h,false,true),null);
     assert.equal(readB147Closing('记住B147。下回用这串。',h,false,true),'记住B147。下回用这串');
+});
+
+test('the exact user report never starts a farewell until a real callsign is chosen',()=>{
+    const r=route();
+    r.send('我在。');
+    r.send('不给。我就是路过。');
+    const refused=r.send('不想说');
+    assert.equal(refused.end,false);
+    assert.equal(refused.establish,false);
+    assert.equal(refused.retryName,ALIAS_OFFER);
+    const chosen=r.send('你定吧。');
+    assert.equal(chosen.establish,true);
+    assert.equal(chosen.end,false);
+    assert.equal(chosen.identity.name,'路过');
+    assert.equal(r.history.at(-1).text,'那我记你作「路过」。');
+    assert.equal(r.send('好。').end,true);
+});
+test('a player may choose a callsign after declining the real name',()=>{
+    const r=route();
+    r.send('我在。');
+    r.send('没有雪。');
+    r.send('不想说。');
+    const chosen=r.send('叫我小满。');
+    assert.deepEqual(chosen.identity,{name:'小满',source:'player'});
+    assert.equal(chosen.establish,true);
+    assert.equal(chosen.end,false);
+    assert.equal(r.send('回头见。').end,true);
 });

@@ -56,16 +56,24 @@ export function rememberName(history) {
     return { name: recent.some(input => /[\p{L}\p{N}]/u.test(input)) ? '回声' : '微光', source: 'nickname' };
 }
 
-export const MAX_CONNECTION_TURNS = 7;
+export const MAX_CONNECTION_TURNS = 8;
+// Old connection codes carry at most seven short theme tags, not the transcript.
+const MAX_SAVED_TURNS = 7;
 export const SNOW_REQUEST = '向导，能给我一片雪花吗？';
 export const HEAL_NOTICE = '刚才手指还弯不了。现在能握紧了。';
 export const SNOW_REVEAL = '我在你的精神图景里，直接看见了雪花。';
 export const NAME_QUESTION = '刚才是你救了我。我怎么称呼你？';
 const NAME_RETRIES = ['真名不说也行。我怎么称呼你？', '留个代号也行。下回叫你什么？'];
-const namePrompts = new Set([NAME_QUESTION, ...NAME_RETRIES, '你怎么称呼？']);
+export const ALIAS_OFFER = '真名不用说。留个代号，下回我叫你什么？';
+const namePrompts = new Set([NAME_QUESTION, ...NAME_RETRIES, ALIAS_OFFER, '你怎么称呼？']);
+export function identityNote(identity) {
+    if (identity.source === 'player') return `「${identity.name}」。好，我记住了。`;
+    if (identity.source === 'anonymous') return '好，不另起名。我把这次记作「匿名向导」。';
+    return `那我记你作「${identity.name}」。`;
+}
 export const nameQuestion = text => /怎么称呼|叫什么(?:名字)?|(?:能|可以|下回)叫你什么|告诉我.{0,3}名字/u.test(text);
 
-export function planConnection(history) {
+export function planConnection(history, established = null) {
     const inputs = history.filter(m => m.role === 'operator');
     const last = inputs.at(-1)?.text.trim() ?? '';
     const round = inputs.length;
@@ -73,11 +81,14 @@ export function planConnection(history) {
     const requestAt = history.findIndex(m => m.role === 'sentinel' && m.text === SNOW_REQUEST);
     const revealAt = history.findIndex(m => m.role === 'sentinel' && m.text === SNOW_REVEAL);
     const firstAsk = history.findIndex(m => m.role === 'sentinel' && namePrompts.has(m.text));
+    const aliasAt = history.findIndex(m => m.role === 'sentinel' && m.text === ALIAS_OFFER);
+    const identityAt = established ? history.map(m => m.role === 'sentinel' && m.text === identityNote(established)).lastIndexOf(true) : -1;
     const since = index => history.slice(index + 1).filter(m => m.role === 'operator').length;
     const requestSnow = requestAt < 0 && revealAt < 0;
     const reveal = !requestSnow && revealAt < 0 && since(requestAt) > 0;
     let name = introducedName(history);
-    if (!name && firstAsk >= 0 && !d.nameDeclined) {
+    let aliasChoice = aliasAt >= 0 ? introducedName(history.slice(aliasAt + 1)) : null;
+    if ((!name || (aliasAt >= 0 && !aliasChoice)) && firstAsk >= 0 && (!d.nameDeclined || aliasAt >= 0)) {
         for (let i = history.length - 1; i > firstAsk; i--) {
             if (history[i].role !== 'operator' || history[i-1].role !== 'sentinel' ||
                 !namePrompts.has(history[i-1].text)) continue;
@@ -86,7 +97,11 @@ export function planConnection(history) {
             const looksLikeUtterance = /^(?:少打听|别打听|不方便|明白了?|知道了?|懂了|好吧|行吧|谢谢|不用谢|听见了|我在|我先走|我得走|你猜|猜猜|真的吗|不告诉|不说|不报|名字|我是谁|为什么|改天见|回头见|再联系)/u;
             if (looksLikeUtterance.test(firstClause)) continue;
             const candidate = rememberName([...history.slice(0, i), { ...entry, text: firstClause }]);
-            if (candidate.source === 'player') { name = candidate.name; break; }
+            if (candidate.source === 'player') {
+                name = candidate.name;
+                if (i > aliasAt && aliasAt >= 0) aliasChoice = candidate.name;
+                break;
+            }
         }
     }
     const leadText = inputs.map(m => m.text).join('。');
@@ -96,21 +111,32 @@ export function planConnection(history) {
     const leaving = d.goodbye || /(?:^|[。！，,；])\s*(?:我)?(?:得|该|要|先)走了|下次再(?:聊|见)|先(?:挂|断)了/u.test(last);
     const wantsToChat = !leaving && (/[?？]|为什么|怎么(?:会|能|看到|做到)|什么原理|然后呢|你(?:真|也)能|你(?:还|能)看见什么|说说|再讲|我想问/u.test(last) ||
         (last.length >= 10 && !/^(?:不(?:给|帮|用了|必了|报)|算了|嗯[。！ ]|没什么|不用谢|谢谢)/u.test(last)));
-    const settled = Boolean(name || refusesName);
+    const chosenName = aliasChoice || (!refusesName ? name : null);
     const healed = reveal || revealAt >= 0;
     const nameAttempts = firstAsk >= 0 ? since(firstAsk) : 0;
-    const askName = healed && !settled && firstAsk < 0 &&
+    const aliasAnswered = aliasAt >= 0 && since(aliasAt) > 0;
+    const hasIdentity = Boolean(established && identityAt >= 0);
+    const changedName = hasIdentity && established.name !== chosenName && chosenName &&
+        Boolean(introducedName([inputs.at(-1)])) && round < MAX_CONNECTION_TURNS;
+    const askName = healed && !hasIdentity && !chosenName && !refusesName && firstAsk < 0 &&
         (!wantsToChat || (revealAt >= 0 && since(revealAt) >= 2));
-    const retryName = !settled && nameAttempts >= 1 && nameAttempts <= NAME_RETRIES.length
-        ? NAME_RETRIES[nameAttempts - 1] : null;
-    const nameResolved = settled || nameAttempts > NAME_RETRIES.length;
-    // The rescue and naming beat cannot be skipped, even if the first thing they say is goodbye.
-    const end = round >= 3 && revealAt >= 0 && nameResolved && (firstAsk < 0 || nameAttempts > 0) &&
-        (!wantsToChat || round >= MAX_CONNECTION_TURNS || !settled);
-    const identity = name && !refusesName ? { name, source: 'player' }
-        : noAlias ? { name: '向导', source: 'anonymous' }
+    const offerAlias = healed && !hasIdentity && !chosenName && refusesName && !noAlias &&
+        !leaving && aliasAt < 0 && nameAttempts <= NAME_RETRIES.length;
+    const retryName = offerAlias ? ALIAS_OFFER :
+        !hasIdentity && !chosenName && !refusesName && nameAttempts >= 1 && nameAttempts <= NAME_RETRIES.length
+            ? NAME_RETRIES[nameAttempts - 1] : null;
+    const resolved = Boolean(chosenName || noAlias || (refusesName && (aliasAnswered || leaving)) ||
+        nameAttempts > NAME_RETRIES.length);
+    const establish = healed && (changedName || (!hasIdentity && resolved && !retryName));
+    const suggested = chosenName ? { name: chosenName, source: 'player' }
+        : noAlias ? { name: '匿名向导', source: 'anonymous' }
         : { name: contextualCallsign(leadText), source: 'nickname' };
-    return { round, requestSnow, reveal, end, askName, retryName, wantsToChat, name, refusesName, identity,
+    // Recognition must be sent as a real conversation turn, followed by a player reply.
+    // A refusal, even a final one, is never itself authorization to jump to the closing turn.
+    const end = round >= 3 && revealAt >= 0 && hasIdentity && !establish && since(identityAt) > 0 &&
+        (!wantsToChat || round >= MAX_CONNECTION_TURNS);
+    return { round, requestSnow, reveal, end, establish, askName, retryName, wantsToChat, name: chosenName,
+        refusesName, identity: establish ? suggested : established,
         story: end ? 'close' : askName || retryName ? 'ask' : reveal ? 'reveal' : 'continue' };
 }
 
@@ -120,7 +146,7 @@ function contextualCallsign(text) {
     if (/绿灯/u.test(text)) return '绿灯';
     if (/(?:盏|提着|手里有).*灯/u.test(text)) return '提灯';
     if (/风声/u.test(text)) return '听风';
-    return '向导';
+    return '回声';
 }
 
 export function helpAt(phase) {
@@ -132,7 +158,7 @@ export function createConnection(identity, history, version = 1) {
         .map(({ text }) => {
             const index = NICKNAMES.findIndex(([pattern]) => pattern.test(text));
             return index < 0 ? 'x' : String(index);
-        }).slice(0, version === 2 ? MAX_CONNECTION_TURNS : 4).join('');
+        }).slice(0, version === 2 ? MAX_SAVED_TURNS : 4).join('');
     const random = globalThis.crypto.getRandomValues(new Uint8Array(16));
     const id = Array.from(random, byte => byte.toString(16).padStart(2, '0')).join('');
     const payload = new TextEncoder().encode(JSON.stringify([id, identity.name, identity.source, interaction, ...(version === 2 ? [2] : [])]));

@@ -1,4 +1,4 @@
-import { createConnection, helpAt, introducedName, rememberName, planConnection, nameQuestion, SNOW_REQUEST, HEAL_NOTICE, SNOW_REVEAL, NAME_QUESTION, MAX_CONNECTION_TURNS } from './connection.mjs?v=b147-dialogue-v4';
+import { createConnection, helpAt, introducedName, rememberName, planConnection, identityNote, nameQuestion, SNOW_REQUEST, HEAL_NOTICE, SNOW_REVEAL, NAME_QUESTION, MAX_CONNECTION_TURNS } from './connection.mjs?v=b147-dialogue-v4.1';
 import { buildB147Prompt, buildStoryPrompt, dialogueContext, fallbackB147, fallbackB147Closing, fallbackStory, formatB147Closing, readB147Closing, readB147Reply, transcriptWindow } from './b147-voice.mjs?v=b147-dialogue-v4';
 
 // ==================== 配置 ====================
@@ -434,7 +434,7 @@ async function handleSend() {
 }
 
 async function playStoryTurn(returnFocus) {
-    const flow = planConnection(state.conversationHistory);
+    const flow = planConnection(state.conversationHistory, state.identity);
     const queue = text => {
         state.conversationHistory.push({ role: 'sentinel', text });
         messageQueue.add(text, false);
@@ -445,7 +445,7 @@ async function playStoryTurn(returnFocus) {
         queue(SNOW_REQUEST);
     } else {
         // Capture the last user message before inserting the guaranteed story lines.
-        const needsReply = flow.wantsToChat || (!flow.reveal && !flow.askName && !flow.retryName);
+        const needsReply = flow.wantsToChat || (!flow.reveal && !flow.askName && !flow.retryName && !flow.establish);
         const replyTask = needsReply || flow.end ? getReplies(flow.end ? 4 : flow.reveal ? 1 : 3, flow.name, flow.story) : null;
         if (flow.reveal) {
             queue(HEAL_NOTICE);
@@ -456,9 +456,6 @@ async function playStoryTurn(returnFocus) {
             state.connectionTicket = createConnection(flow.identity, state.conversationHistory, 2);
             state.dialogueEnded = true;
             const codeTask = issueConnectionCode().catch(() => null);
-            if (flow.identity.source === 'nickname' && flow.identity.name !== '向导') {
-                queue(`那我记你作「${flow.identity.name}」。`);
-            }
             await waitForQueueEmpty();
             persistence.save();
             await showDialogueEnd(true, replyTask, codeTask);
@@ -473,10 +470,14 @@ async function playStoryTurn(returnFocus) {
             const usable = lines.filter(line => !nameQuestion(line) &&
                 !(flow.reveal && /精神图景.{0,10}雪花|手指.{0,5}(?:弯|动|握)/u.test(line)));
             usable.slice(0, flow.reveal || flow.askName || flow.retryName ? 1 : 2).forEach(queue);
-            if (!flow.reveal && !flow.askName && !flow.retryName && !usable.length) queue(fallbackStory(flow.story, state.conversationHistory)[0]);
+            if (!flow.reveal && !flow.askName && !flow.retryName && !flow.establish && !usable.length) queue(fallbackStory(flow.story, state.conversationHistory)[0]);
         }
         if (flow.askName) queue(NAME_QUESTION);
         if (flow.retryName) queue(flow.retryName);
+        if (flow.establish) {
+            state.identity = flow.identity;
+            queue(identityNote(flow.identity));
+        }
     }
     await waitForQueueEmpty();
     persistence.save();
@@ -550,7 +551,7 @@ async function showDialogueEnd(openAutomatically = true, closingTask = null, cod
     state.dialogueEnded = true;
     disableUserInput();
     if (!state.connectionCode && !state.connectionTicket) {
-        state.identity = state.flowVersion === 2 ? planConnection(state.conversationHistory).identity : rememberName(state.conversationHistory);
+        state.identity = state.flowVersion === 2 ? planConnection(state.conversationHistory, state.identity).identity : rememberName(state.conversationHistory);
         state.connectionTicket = createConnection(state.identity, state.conversationHistory, state.flowVersion);
     }
     persistence.save();
