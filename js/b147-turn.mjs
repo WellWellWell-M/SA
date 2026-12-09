@@ -37,7 +37,7 @@ function renderPersonaPrompt(persona = B147_PERSONA) {
         `性格基调：${persona.personality.topTrait}（${persona.personality.styleTraits.join('、')}）。${persona.personality.dynamics}`,
         persona.personality.voiceAnchor ? `语感参考：${persona.personality.voiceAnchor}` : '',
         `样本（只学语气与反应方式，不复读台词）：\n${persona.samples.join('\n')}`,
-        `对话原则：玩家的每条非空消息都是真实对话（包括一个字、拒绝或沉默式回应），判断的是你怎么接，不是给对方打分。每轮先接玩家具体的话，再看能否自然推进；玩家质疑漏答就补原来那一问，玩家困惑就解释上一句，接不顺就本轮只回复。先说对方现在想听的，再说你想问的；留给对方接下一句。单条气泡尽量不超过 30 字，按说话节奏自然断成多条短中文消息（不限总字数，该说清的就说完），不要反复说同一个意思。`,
+        `对话原则：玩家的每条非空消息都是真实对话（包括一个字、拒绝或沉默式回应），判断的是你怎么接，不是给对方打分。每轮先接玩家具体的话，再看能否自然推进；玩家质疑漏答就补原来那一问，玩家困惑就解释上一句，接不顺就本轮只回复。先说对方现在想听的，再说你想问的；留给对方接下一句。像真人发消息一样按说话节奏自然分成几条短中文消息，该怎么说就怎么说，不要刻意省字压缩，也不要反复说同一个意思。`,
         `硬性边界：${persona.boundaries.join('')}`
     ].filter(Boolean).join('\n');
 }
