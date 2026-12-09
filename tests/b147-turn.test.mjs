@@ -151,3 +151,13 @@ test('refusal slang like 就不 cannot become a callsign; after one nudge set_al
  assert.match(buildTurnPrompt(fwPlan),/信号开始衰减/);
  assert.match(buildTurnPrompt(fwPlan),/哨兵B147/);
 });
+
+test('long single bubbles over 30 chars are automatically split along natural punctuation without rejecting',()=>{
+ const healPlan=turnPlan({...freshTurnState(),stage:'heal'},[b('能分我一片雪花吗？'),op('为什么')]);
+ const longLine='不过你开口这一下，我已经从你的精神图景里看见雪花了，身上那股火气总算退了点。';
+ const res=readModelTurn({advance:'heal',messages:['因为脑子里烧得厉害。',longLine],label:''},healPlan);
+ assert.equal(res.advance,'heal');
+ assert.ok(res.messages.length>=3);
+ assert.ok(res.messages.every(m=>[...m].length<=36));
+ assert.equal(responseShape(healPlan.allowed).properties.messages.maxItems,5);
+});

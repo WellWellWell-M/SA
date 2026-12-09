@@ -33,7 +33,7 @@ function renderPersonaPrompt(persona = B147_PERSONA) {
         `你演${persona.profile}`,
         `性格基调：${persona.personality.topTrait}（${persona.personality.styleTraits.join('、')}）。${persona.personality.dynamics}`,
         `样本（只学语气与反应方式，不复读台词）：\n${persona.samples.join('\n')}`,
-        `对话原则：玩家的每条非空消息都是真实对话（包括一个字、拒绝或沉默式回应），判断的是你怎么接，不是给对方打分。每轮先接玩家具体的话，再看能否自然推进；玩家质疑漏答就补原来那一问，玩家困惑就解释上一句，接不顺就本轮只回复。先说对方现在想听的，再说你想问的；留给对方接下一句。默认一两条短中文消息，长了按自然句子分开，不要反复说同一个意思。`,
+        `对话原则：玩家的每条非空消息都是真实对话（包括一个字、拒绝或沉默式回应），判断的是你怎么接，不是给对方打分。每轮先接玩家具体的话，再看能否自然推进；玩家质疑漏答就补原来那一问，玩家困惑就解释上一句，接不顺就本轮只回复。先说对方现在想听的，再说你想问的；留给对方接下一句。单条气泡尽量不超过 30 字，按说话节奏自然断成多条短中文消息（不限总字数，该说清的就说完），不要反复说同一个意思。`,
         `硬性边界：${persona.boundaries.join('')}`
     ].join('\n');
 }
@@ -163,10 +163,51 @@ export function replyRevisionNote(key) {
 
 export function responseShape(allowed) {
     return { type:'OBJECT', properties:{
-        messages:{type:'ARRAY',items:{type:'STRING'},minItems:1,maxItems:3},
+        messages:{type:'ARRAY',items:{type:'STRING'},minItems:1,maxItems:5},
         advance:{type:'STRING',enum:allowed},
         label:{type:'STRING'}
     }, required:['messages','advance','label'] };
+}
+
+const MAX_BUBBLE_CHARS = 30;
+const MAX_BUBBLES = 8;
+
+function splitLongLine(line, limit = MAX_BUBBLE_CHARS) {
+    if ([...line].length <= limit) return [line];
+    const sentences = line.match(/[^。！？…；]+[。！？…；]*/gu) ?? [line];
+    const pieces = [];
+    for (const sentence of sentences) {
+        const trimmed = sentence.trim();
+        if (!trimmed) continue;
+        if ([...trimmed].length <= limit) {
+            pieces.push(trimmed);
+        } else {
+            const clauses = trimmed.match(/[^，、—]+[，、—]*/gu) ?? [trimmed];
+            for (const c of clauses) {
+                const ct = c.trim();
+                if (ct) pieces.push(ct);
+            }
+        }
+    }
+    if (!pieces.length) return [line];
+    const chunks = [];
+    let current = '';
+    for (const piece of pieces) {
+        if (!current) {
+            current = piece;
+        } else if ([...current].length + [...piece].length <= limit) {
+            current += piece;
+        } else {
+            chunks.push(current);
+            current = piece;
+        }
+    }
+    if (current) chunks.push(current);
+    if (chunks.length >= 2 && [...chunks.at(-1)].length <= 4 &&
+        [...chunks.at(-2)].length + [...chunks.at(-1)].length <= limit + 6) {
+        chunks[chunks.length - 2] += chunks.pop();
+    }
+    return chunks.length ? chunks : [line];
 }
 
 function cleanDialogueLines(rawMessages) {
@@ -174,18 +215,20 @@ function cleanDialogueLines(rawMessages) {
     const out = [];
     for (const item of rawMessages) {
         if (typeof item !== 'string') continue;
-        const line = item
+        const normalized = item
             .replace(/[\r\n]+/gu, ' ')
             .trim()
             .replace(/^(?:B147|哨兵|玩家|向导)[：:]\s*/u, '')
             .replace(/([。！？…])\.$/u, '$1')
             .trim();
-        if (!line) continue;
-        const key = line.replace(/[。，！？,.!?\s]/gu, '');
-        if (seen.has(key)) continue;
-        seen.add(key);
-        out.push(line);
-        if (out.length >= 3) break;
+        if (!normalized) continue;
+        for (const line of splitLongLine(normalized)) {
+            const key = line.replace(/[。，！？,.!?\s]/gu, '');
+            if (!key || seen.has(key)) continue;
+            seen.add(key);
+            out.push(line);
+            if (out.length >= MAX_BUBBLES) return out;
+        }
     }
     return out;
 }
