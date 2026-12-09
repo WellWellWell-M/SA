@@ -40,7 +40,7 @@ test('delegating a nickname cannot become a literal name',()=>{
  const p=turnPlan({...freshTurnState(),stage:'name',nameAsked:true},[b('怎么称呼你？'),op('你说吧')]);
  assert.equal(p.kind,'delegate');assert.equal(p.offered,null);
  assert.equal(readModelTurn({advance:'set_name',messages:['好，叫你说吧。'],label:'你说吧'},p),null);
- assert.equal(readModelTurn({advance:'set_alias',messages:['好，叫你说吧。'],label:'你说吧'},p),null);
+ assert.equal(readModelTurn({advance:'set_alias',messages:['好，叫你说吧。'],label:'你说吧'},p).advance,'hold');
  assert.equal(readModelTurn({advance:'set_alias',messages:['就叫你回声吧。'],label:'回声'},p).identity.name,'回声');
 });
 
@@ -142,7 +142,7 @@ test('refusal slang like 就不 cannot become a callsign; after one nudge set_al
  const p=turnPlan(st,[b('真不给个正经代号？'),op('就不')]);
  assert.equal(p.kind,'name_refusal');
  assert.ok(p.allowed.includes('set_alias'));
- assert.equal(readModelTurn({advance:'set_alias',messages:['行，那就叫就不。'],label:'就不'},p),null);
+ assert.equal(readModelTurn({advance:'set_alias',messages:['行，那就叫就不。'],label:'就不'},p).advance,'hold');
  const okAlias=readModelTurn({advance:'set_alias',messages:['行，那我记你作「不记账」。.'],label:'不记账'},p);
  assert.equal(okAlias.identity.name,'不记账');
  assert.deepEqual(okAlias.messages,['行，那我记你作「不记账」。']);
@@ -160,4 +160,11 @@ test('long single bubbles over 30 chars are automatically split along natural pu
  assert.ok(res.messages.length>=3);
  assert.ok(res.messages.every(m=>[...m].length<=36));
  assert.equal(responseShape(healPlan.allowed).properties.messages.maxItems,5);
+});
+
+test('parenthetical stage directions are stripped cleanly instead of triggering 502 retry',()=>{
+ const p=turnPlan({...freshTurnState(),stage:'name',nameAsked:true,nudges:1},[b('留个代号吧。'),op('没感情啊你')]);
+ const res=readModelTurn({advance:'hold',messages:['（轻笑一声）我哪敢没感情，只是信号快撑不住了。'],label:''},p);
+ assert.equal(res.advance,'hold');
+ assert.deepEqual(res.messages,['我哪敢没感情，只是信号快撑不住了。']);
 });

@@ -217,6 +217,7 @@ function cleanDialogueLines(rawMessages) {
         if (typeof item !== 'string') continue;
         const normalized = item
             .replace(/[\r\n]+/gu, ' ')
+            .replace(/[（(][^）)]{0,24}[）)]/gu, '')
             .trim()
             .replace(/^(?:B147|哨兵|玩家|向导)[：:]\s*/u, '')
             .replace(/([。！？…])\.$/u, '$1')
@@ -245,7 +246,7 @@ export function readModelTurn(value,plan,report=()=>{}) {
     if(!messages.length) return invalid('dialogue_line');
 
     // 硬红线 2：不剧透「雪鸮」、不伪造连接码、不带 HTML 或括号旁白
-    if(messages.some(line => /[<>（）()]|雪鸮/u.test(line) || fakeCode.test(line))) return invalid('dialogue_line');
+    if(messages.some(line => /[<>]|雪鸮/u.test(line) || fakeCode.test(line))) return invalid('dialogue_line');
 
     const text = messages.join('。');
     let advance = r.advance;
@@ -253,14 +254,18 @@ export function readModelTurn(value,plan,report=()=>{}) {
     // 硬红线 3：禁止编造“偷看/图景没关严/闯入”等违规设定
     if((advance==='heal'||advance==='heal_ask') && inventedAccess.test(text)) return invalid('healing_invented_lore');
 
-    // 硬红线 4：称呼安全校验（不把「你说吧」当真名、不编造玩家自报名、不取冒犯代号）
+    // 硬红线 4：称呼安全校验（不把「你说吧」「就不」当称呼、不编造自报名；不合规则静默降级为 hold，既不污染称呼也不弹 502 卡死）
     let identity = null;
     if(advance==='set_name'||advance==='set_alias') {
         const label = safeLabel(r.label);
-        if(!label || (utterance.test(label) && !(plan.kind==='no_alias' && label==='向导')) || !text.includes(label)) return invalid('invalid_label');
-        if(advance==='set_name' && label!==plan.offered) return invalid('name_mismatch');
-        if(advance==='set_alias' && (plan.kind==='no_alias' ? label!=='向导' : /宝宝|亲爱的|主人|老婆|老公|蠢|傻|笨|废|妈的/u.test(label))) return invalid('unsafe_alias');
-        identity = { name:label, source: advance==='set_name' ? 'player' : plan.kind==='no_alias' ? 'anonymous' : 'nickname' };
+        const badLabel = !label || (utterance.test(label) && !(plan.kind==='no_alias' && label==='向导')) || !text.includes(label);
+        const badPlayerName = advance==='set_name' && label!==plan.offered;
+        const badAlias = advance==='set_alias' && (plan.kind==='no_alias' ? label!=='向导' : /宝宝|亲爱的|主人|老婆|老公|蠢|傻|笨|废|妈的/u.test(label));
+        if(badLabel || badPlayerName || badAlias) {
+            advance = 'hold';
+        } else {
+            identity = { name:label, source: advance==='set_name' ? 'player' : plan.kind==='no_alias' ? 'anonymous' : 'nickname' };
+        }
     }
 
     // 极简防幻觉静默降级（不卡死、不退稿！照常展示台词，仅把未真正发生的推进降级为 hold）
