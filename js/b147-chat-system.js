@@ -1,6 +1,6 @@
-import { createConnection } from './connection.mjs?v=b147-dialogue-v5';
-import { transcriptWindow } from './b147-voice.mjs?v=b147-dialogue-v5';
-import { freshTurnState, validTurnState, turnPlan, buildTurnPrompt, readModelTurn, applyModelTurn } from './b147-turn.mjs?v=b147-dialogue-v5';
+import { createConnection } from './connection.mjs?v=b147-dialogue-v5.1';
+import { transcriptWindow } from './b147-voice.mjs?v=b147-dialogue-v5.1';
+import { freshTurnState, validTurnState, turnPlan, buildTurnPrompt, readModelTurn, applyModelTurn } from './b147-turn.mjs?v=b147-dialogue-v5.1';
 
 // ==================== 配置 ====================
 
