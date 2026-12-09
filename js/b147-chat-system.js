@@ -1,6 +1,6 @@
-import { createConnection } from './connection.mjs?v=b147-dialogue-v5.2';
-import { transcriptWindow } from './b147-voice.mjs?v=b147-dialogue-v5.2';
-import { freshTurnState, validTurnState, turnPlan, buildTurnPrompt, readModelTurn, applyModelTurn } from './b147-turn.mjs?v=b147-dialogue-v5.2';
+import { createConnection } from './connection.mjs?v=b147-dialogue-v5.3';
+import { transcriptWindow } from './b147-voice.mjs?v=b147-dialogue-v5.3';
+import { freshTurnState, validTurnState, turnPlan, buildTurnPrompt, readModelTurn, applyModelTurn, isReplyRevision, replyRevisionNote } from './b147-turn.mjs?v=b147-dialogue-v5.3';
 
 // ==================== 配置 ====================
 
@@ -348,20 +348,35 @@ async function fetchModelTurn(plan, history) {
         const original=history.find(m=>m.role==='operator'&&m.text.includes(plan.offered));
         if (original) recent.splice(plan.kind==='repair'?1:0, 1, original);
     }
-    const payload = local ? {instructions: buildTurnPrompt(plan), history: recent}
-        : {phase:1, turn:state.turnState, history:recent};
-    const response = await fetch(endpoint, {
-        method:'POST',
-        headers:{'Content-Type':'application/json'},
-        body:JSON.stringify(payload),
-        redirect:'error',
-        signal:AbortSignal.timeout(local ? 9000 : 20000)
-    });
-    if (!response.ok) throw new Error(response.status === 429 ? 'budget' : 'unavailable');
-    const body = await response.json();
-    const turn = readModelTurn(local ? body.reply : body.turn, plan);
-    if (!turn) throw new Error('invalid_dialogue');
-    return turn;
+    const started=Date.now();
+    const limit=local ? 9000 : 20000;
+    async function request(revision='') {
+        const payload = local ? {instructions:[buildTurnPrompt(plan),replyRevisionNote(revision)].filter(Boolean).join('\n\n'),history:recent}
+            : {phase:1, turn:state.turnState, history:recent, ...(revision ? {revision} : {})};
+        const elapsed=Date.now()-started;
+        const response=await fetch(endpoint,{
+            method:'POST',headers:{'Content-Type':'application/json'},
+            body:JSON.stringify(payload),redirect:'error',
+            signal:AbortSignal.timeout(Math.max(1,limit-elapsed))
+        });
+        const body=await response.json().catch(()=>null);
+        if (!response.ok) {
+            if (response.status===502 && body?.error==='invalid_dialogue') return {reason:body.reason};
+            throw new Error(response.status===429 ? 'budget' : 'unavailable');
+        }
+        let reason;
+        const turn=readModelTurn(local ? body?.reply : body?.turn,plan, code=>{reason=code;});
+        return {turn,reason};
+    }
+    const first=await request();
+    if (first.turn) return first.turn;
+    // One guided rewrite for a returned draft, within the same wall-clock limit.
+    // Do not repeat the player message in the transcript or retry unknown-timeout charges.
+    if (isReplyRevision(first.reason) && Date.now()-started < limit-5500) {
+        const revised=await request(first.reason);
+        if (revised.turn) return revised.turn;
+    }
+    throw new Error('draft');
 }
 
 let retryRow = null;
@@ -371,7 +386,9 @@ function showTurnRetry(reason, returnFocus) {
     row.className = 'dialogue-end-container';
     const status = document.createElement('p');
     status.setAttribute('role','status');
-    status.textContent = reason === 'budget' ? '模型回复额度暂已用完。' : '本次未收到回复。可以重试，不会重复发送到聊天记录。';
+    status.textContent = reason === 'budget' ? '模型回复额度暂已用完。'
+        : reason === 'draft' ? 'B147 这次没组织好回复。你的话还在，可以重试。'
+        : '模型这次没回过来。你的话还在，可以重试。';
     const retry = document.createElement('button');
     retry.type = 'button';
     retry.className = 'restart-btn';
