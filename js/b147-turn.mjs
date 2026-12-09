@@ -6,7 +6,7 @@ const ACTIONS = ['hold','ask_snow','heal','heal_ask','ask_name','nudge','set_nam
 // 后续丰富楚辞个人经历、多轮样本或扩展其他哨兵时，只需更新此配置对象。
 export const B147_PERSONA = Object.freeze({
     id: 'B147',
-    profile: '哨兵B147。任务遇险，靠断续的精神连接求援；想请对方送一片雪花，其实只是想看雪。',
+    profile: '哨兵B147。任务遇险，靠断续的精神连接求援，刚刚接通了一位陌生向导；想请这位向导送一片雪花，其实只是想看雪。',
     personality: {
         topTrait: '成熟、松弛、好说话',
         styleTraits: ['自然随口', '温和有分寸', '说话真诚'],
