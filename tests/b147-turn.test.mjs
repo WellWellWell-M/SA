@@ -108,7 +108,7 @@ test('hard guardrails block lore leaks and salvage safe prefix; missing snow deg
  assert.equal(readModelTurn({advance:'heal',messages:['我的雪鸮快撑不住了。'],label:''},healPlan),null);
  assert.equal(readModelTurn({advance:'heal',messages:['我偷偷闯进你的精神图景看雪。'],label:''},healPlan),null);
  const salvaged=salvageModelHold(JSON.stringify({messages:['行，你不用给我。','我偷偷闯进你的精神图景看雪。']}),healPlan,'healing_invented_lore');
- assert.deepEqual(salvaged.messages,['行，你不用给我。']);
+ assert.deepEqual(salvaged.messages,['行，你不用给我']);
  assert.equal(salvaged.advance,'hold');
 });
 
@@ -145,7 +145,7 @@ test('refusal slang like 就不 cannot become a callsign; after one nudge set_al
  assert.equal(readModelTurn({advance:'set_alias',messages:['行，那就叫就不。'],label:'就不'},p).advance,'hold');
  const okAlias=readModelTurn({advance:'set_alias',messages:['行，那我记你作「不记账」。.'],label:'不记账'},p);
  assert.equal(okAlias.identity.name,'不记账');
- assert.deepEqual(okAlias.messages,['行，那我记你作「不记账」。']);
+ assert.deepEqual(okAlias.messages,['行，那我记你作「不记账」']);
 
  const fwPlan=turnPlan({stage:'farewell',nameAsked:true,nudges:1,identity:{name:'不记账',source:'nickname'}},[b('记住了。'),op('。')]);
  assert.match(buildTurnPrompt(fwPlan),/信号开始衰减/);
@@ -158,7 +158,7 @@ test('long single bubbles over 30 chars are automatically split along natural pu
  const res=readModelTurn({advance:'heal',messages:['因为脑子里烧得厉害。',longLine],label:''},healPlan);
  assert.equal(res.advance,'heal');
  assert.ok(res.messages.length>=3);
- assert.ok(res.messages.every(m=>[...m].length<=36));
+ assert.ok(res.messages.every(m=>[...m].length<=36 && !/[，、；。]$/.test(m)));
  assert.equal(responseShape(healPlan.allowed).properties.messages.maxItems,5);
 });
 
@@ -166,5 +166,5 @@ test('parenthetical stage directions are stripped cleanly instead of triggering 
  const p=turnPlan({...freshTurnState(),stage:'name',nameAsked:true,nudges:1},[b('留个代号吧。'),op('没感情啊你')]);
  const res=readModelTurn({advance:'hold',messages:['（轻笑一声）我哪敢没感情，只是信号快撑不住了。'],label:''},p);
  assert.equal(res.advance,'hold');
- assert.deepEqual(res.messages,['我哪敢没感情，只是信号快撑不住了。']);
+ assert.deepEqual(res.messages,['我哪敢没感情，只是信号快撑不住了']);
 });

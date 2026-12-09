@@ -223,9 +223,10 @@ function cleanDialogueLines(rawMessages) {
             .replace(/([。！？…])\.$/u, '$1')
             .trim();
         if (!normalized) continue;
-        for (const line of splitLongLine(normalized)) {
+        for (const rawLine of splitLongLine(normalized)) {
+            const line = rawLine.replace(/[，、；。]+$/u, '').trim();
             const key = line.replace(/[。，！？,.!?\s]/gu, '');
-            if (!key || seen.has(key)) continue;
+            if (!line || !key || seen.has(key)) continue;
             seen.add(key);
             out.push(line);
             if (out.length >= MAX_BUBBLES) return out;
