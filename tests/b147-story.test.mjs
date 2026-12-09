@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createConnection, decodeConnection, planConnection, identityNote, ALIAS_OFFER, SNOW_REQUEST, HEAL_NOTICE, SNOW_REVEAL, NAME_QUESTION } from '../js/connection.mjs';
-import { buildStoryPrompt, readB147Reply, readB147Closing } from '../js/b147-voice.mjs';
+import { createConnection, decodeConnection, planConnection, identityNote, addressFarewell, ALIAS_OFFER, SNOW_REQUEST, HEAL_NOTICE, SNOW_REVEAL, NAME_QUESTION } from '../js/connection.mjs';
+import { buildStoryPrompt, readB147Reply, readB147Closing, formatB147Closing } from '../js/b147-voice.mjs';
 const op=text=>({role:'operator',text});
 const b=text=>({role:'sentinel',text});
 function route() {
@@ -116,4 +116,15 @@ test('a player may choose a callsign after declining the real name',()=>{
     assert.equal(chosen.establish,true);
     assert.equal(chosen.end,false);
     assert.equal(r.send('回头见。').end,true);
+});
+
+test('farewell directly addresses the confirmed callsign and never asks for a name again',()=>{
+    const who={name:'回声',source:'nickname'};
+    const fromReport='不用报名。想找我就留着这串';
+    assert.equal(formatB147Closing(addressFarewell(fromReport,who),'ZZ4816'),
+        '回声，信号快断了。下回想找我，就用这串：ZZ4816');
+    assert.equal(addressFarewell(null,who),'回声，信号快断了。下回想找我，就用这串');
+    assert.equal(addressFarewell('「回声」，替我留着灯。下回用这串',who),'回声，替我留着灯。下回用这串');
+    assert.equal(addressFarewell('灯还亮着。下回找我用这串',{name:'小满',source:'player'}),'小满，灯还亮着。下回找我用这串');
+    assert.equal(addressFarewell('灯还亮着。下回用这串',{name:'匿名向导',source:'anonymous'}),'灯还亮着。下回用这串');
 });

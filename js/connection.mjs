@@ -73,6 +73,23 @@ export function identityNote(identity) {
 }
 export const nameQuestion = text => /怎么称呼|叫什么(?:名字)?|(?:能|可以|下回)叫你什么|告诉我.{0,3}名字/u.test(text);
 
+export function addressFarewell(lead, identity) {
+    const fallback = '信号快断了。下回想找我，就用这串';
+    let text = lead?.trim() || fallback;
+    // The name beat is already complete. Never reopen it on the way out.
+    if (/报名|报(?:个|了|你的)?名字|真名|(?:再|还|不用|别)问.{0,5}(?:名字|称呼)|怎么称呼|叫什么名字|代号(?:叫|是什么|叫什么)/u.test(text)) text = fallback;
+    if (!identity?.name || identity.source === 'anonymous') return text;
+    const name = identity.name;
+    const unquoted = text.replace(/^[「『“"]/u, '');
+    if (unquoted.startsWith(name)) {
+        const rest = unquoted.slice(name.length);
+        if (/^[」』”"]?(?:[，、。！？…：,.:!\s]|$)/u.test(rest)) {
+            text = rest.replace(/^[」』”"。，、！？…：,.:!\s]+/u, '') || fallback;
+        }
+    }
+    return `${name}，${text}`;
+}
+
 export function planConnection(history, established = null) {
     const inputs = history.filter(m => m.role === 'operator');
     const last = inputs.at(-1)?.text.trim() ?? '';

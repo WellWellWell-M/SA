@@ -1,4 +1,4 @@
-import { createConnection, helpAt, introducedName, rememberName, planConnection, identityNote, nameQuestion, SNOW_REQUEST, HEAL_NOTICE, SNOW_REVEAL, NAME_QUESTION, MAX_CONNECTION_TURNS } from './connection.mjs?v=b147-dialogue-v4.1';
+import { createConnection, helpAt, introducedName, rememberName, planConnection, identityNote, addressFarewell, nameQuestion, SNOW_REQUEST, HEAL_NOTICE, SNOW_REVEAL, NAME_QUESTION, MAX_CONNECTION_TURNS } from './connection.mjs?v=b147-dialogue-v4.2';
 import { buildB147Prompt, buildStoryPrompt, dialogueContext, fallbackB147, fallbackB147Closing, fallbackStory, formatB147Closing, readB147Closing, readB147Reply, transcriptWindow } from './b147-voice.mjs?v=b147-dialogue-v4';
 
 // ==================== 配置 ====================
@@ -446,7 +446,7 @@ async function playStoryTurn(returnFocus) {
     } else {
         // Capture the last user message before inserting the guaranteed story lines.
         const needsReply = flow.wantsToChat || (!flow.reveal && !flow.askName && !flow.retryName && !flow.establish);
-        const replyTask = needsReply || flow.end ? getReplies(flow.end ? 4 : flow.reveal ? 1 : 3, flow.name, flow.story) : null;
+        const replyTask = needsReply || flow.end ? getReplies(flow.end ? 4 : flow.reveal ? 1 : 3, flow.end ? flow.identity.name : flow.name, flow.story) : null;
         if (flow.reveal) {
             queue(HEAL_NOTICE);
             queue(SNOW_REVEAL);
@@ -586,7 +586,7 @@ async function showDialogueEnd(openAutomatically = true, closingTask = null, cod
                 if (!code) throw new Error('Connection service unavailable');
                 state.connectionCode = code;
                 const lead = state.closingLead || fallbackB147Closing(state.conversationHistory, Boolean(introducedName(state.conversationHistory)));
-                const line = formatB147Closing(lead, code);
+                const line = formatB147Closing(state.flowVersion === 2 ? addressFarewell(lead, state.identity) : lead, code);
                 state.conversationHistory.push({ role: 'sentinel', text: line });
                 messageQueue.add(line, false);
                 persistence.save();
