@@ -52,12 +52,12 @@ test('a network failure and a budget limit are not a rejected model draft and do
  await assert.rejects(twice.send(),/draft/);assert.equal(twice.calls.length,2);
 });
 
-test('healing validates equivalent meaning, not repeating the exact noun',()=>{
+test('healing validates equivalent meaning and silently degrades to hold instead of deadlocking',()=>{
  const plan=turnPlan(state,history);
  const sample=messages=>readModelTurn({messages,advance:'heal',label:''},plan);
- assert.ok(sample(['不用递过来。雪就在你的精神图景里，我直接看见了。','手现在能动了。']));
- assert.equal(sample(['我没看到你精神图景里的雪。']),null);
- assert.equal(sample(['我在你精神图景里看见一盏灯。']),null);
+ assert.equal(sample(['不用递过来。雪就在你的精神图景里，我直接看见了。','手现在能动了。']).advance,'heal');
+ assert.equal(sample(['我没看到你精神图景里的雪。']).advance,'hold');
+ assert.equal(sample(['我在你精神图景里看见一盏灯。']).advance,'hold');
 });
 
 test('public browser does not multiply the retries already performed by the server',async()=>{

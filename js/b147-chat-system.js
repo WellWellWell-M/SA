@@ -1,6 +1,6 @@
-import { createConnection } from './connection.mjs?v=b147-dialogue-v5.4.1';
-import { transcriptWindow } from './b147-voice.mjs?v=b147-dialogue-v5.4.1';
-import { freshTurnState, validTurnState, turnPlan, buildTurnPrompt, readModelTurn, applyModelTurn, isReplyRevision, replyRevisionNote } from './b147-turn.mjs?v=b147-dialogue-v5.4.1';
+import { createConnection } from './connection.mjs?v=b147-dialogue-v5.5.0';
+import { transcriptWindow } from './b147-voice.mjs?v=b147-dialogue-v5.5.0';
+import { freshTurnState, validTurnState, turnPlan, buildTurnPrompt, readModelTurn, applyModelTurn, isReplyRevision, replyRevisionNote, exportSessionMemory } from './b147-turn.mjs?v=b147-dialogue-v5.5.0';
 const onPreviewPage=(location.pathname ?? '/model-preview/').split('/').includes('model-preview');
 
 // ==================== 配置 ====================
@@ -469,7 +469,7 @@ async function issueConnectionCode() {
     const response = await fetch(new URL('/connections', endpoint), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ticket: state.connectionTicket }),
+        body: JSON.stringify({ ticket: state.connectionTicket, memory: exportSessionMemory(state.turnState, state.conversationHistory) }),
         redirect: 'error',
         signal: AbortSignal.timeout(8000)
     });
