@@ -54,20 +54,16 @@ body {
     height: 100vh;
     /* 高度占满整个视口 */
 
-    /* 复合背景：横向扫描线 + RGB 色差效果 */
-    background:
-        /* 横向扫描线：每隔一行变暗 */
-        linear-gradient(rgba(18, 16, 16, 0) 50%, rgba(0, 0, 0, 0.25) 50%),
-        /* RGB 色差：模拟老式显示器的颜色分离 */
-        linear-gradient(90deg, rgba(255, 0, 0, 0.03), rgba(0, 255, 0, 0.01), rgba(0, 0, 255, 0.03));
-
     /* 层级：1000，确保在最上层 */
     z-index: 1000;
+}
 
-    /* 背景尺寸：扫描线 3px 高 */
+.overlay,
+.connection-dialog::after {
+    background:
+        linear-gradient(transparent 50%, rgba(0, 0, 0, 0.25) 50%),
+        linear-gradient(90deg, rgba(255, 0, 0, 0.03), rgba(0, 255, 0, 0.01), rgba(0, 0, 255, 0.03));
     background-size: 100% 3px, 3px 100%;
-
-    /* 不响应鼠标事件，允许点击穿透 */
     pointer-events: none;
 }
 
