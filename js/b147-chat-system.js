@@ -1,13 +1,13 @@
 import { createConnection, helpAt, introducedName, rememberName } from './connection.mjs?v=b147-dialogue-v2.1';
-import { buildB147Prompt, dialogueContext, fallbackB147, readB147Reply, transcriptWindow } from './b147-voice.mjs?v=b147-dialogue-v2.1';
+import { buildB147Prompt, dialogueContext, fallbackB147, fallbackB147Closing, formatB147Closing, readB147Closing, readB147Reply, transcriptWindow } from './b147-voice.mjs?v=b147-dialogue-v2.3';
 
 // ==================== 配置 ====================
 
 const CONFIG = {
     typewriter: {
-        charDelay: 24,
-        punctuationDelay: 65,
-        messageGap: 150,
+        charDelay: 60,
+        punctuationDelay: 200,
+        messageGap: 1000,
         punctuationMarks: ['。', '，', '！', '？', '…', '.', ',', '!', '?', ':', '：', '——', '—']
     },
 
@@ -35,7 +35,8 @@ const state = {
     phase0Interrupted: false,
     identity: null,
     connectionCode: null,
-    connectionTicket: null
+    connectionTicket: null,
+    closingLead: null
 };
 
 // ==================== 对话持久化 ====================
@@ -50,6 +51,7 @@ const persistence = {
                 identity: state.identity,
                 connectionCode: state.connectionCode,
                 connectionTicket: state.connectionTicket,
+                closingLead: state.closingLead,
                 timestamp: Date.now()
             };
             localStorage.setItem(CONFIG.persistence.storageKey, JSON.stringify(data));
@@ -199,8 +201,7 @@ class MessageQueue {
         elements.chatbox.appendChild(messageElement);
         const contentElement = messageElement.querySelector('p');
 
-        const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-        if (options.instant || reducedMotion) {
+        if (options.instant || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
             contentElement.textContent = text;
             this.scrollToBottom();
         } else {
@@ -208,10 +209,7 @@ class MessageQueue {
             this.scrollToBottom();
         }
 
-        // Leave room between incoming bubbles, never after the last bubble or before a reply request.
-        if (!isOperator && !reducedMotion && this.queue.length > 0) {
-            await this.delay(CONFIG.typewriter.messageGap);
-        }
+        await this.delay(CONFIG.typewriter.messageGap);
         this.process();
     }
 
@@ -246,7 +244,6 @@ class MessageQueue {
         for (let i = 0; i < text.length; i++) {
             element.textContent += text[i];
             if (i % 5 === 0) this.scrollToBottom();
-            if (i === text.length - 1) break;
 
             const isPunctuation = CONFIG.typewriter.punctuationMarks.includes(text[i]);
             const delay = isPunctuation ?
@@ -330,24 +327,25 @@ function disableUserInput() {
 
 // ==================== PROMPT 系统 ====================
 
+function scriptedFarewell(history, knowsName) {
+    const d = dialogueContext(history, knowsName);
+    if (d.goodbye || d.nameDeclined) {
+        return [helpAt(4), '好。那就说到这儿。'];
+    }
+    return [
+        helpAt(4),
+        state.identity.source === 'player'
+            ? `${state.identity.name}。你刚才说的，我记得。`
+            : '刚才是我在叫人。下次你也可以叫我。',
+        '信号开始衰减了……'
+    ];
+}
+
 async function getReplies(phase, givenName) {
     const history = state.conversationHistory;
     const knowsName = Boolean(givenName);
-    if (phase === 4) {
-        const d = dialogueContext(history, knowsName);
-        if (d.goodbye || d.nameDeclined) {
-            return [helpAt(4), '好。那就说到这儿。'];
-        }
-        return [
-            helpAt(4),
-            state.identity.source === 'player'
-                ? `${state.identity.name}。你刚才说的，我记得。`
-                : '刚才是我在叫人。下次你也可以叫我。',
-            '信号开始衰减了……'
-        ];
-    }
-
-    const fallback = fallbackB147(phase, history, knowsName);
+    const closing = phase === 4;
+    const fallback = closing ? fallbackB147Closing(history, knowsName) : fallbackB147(phase, history, knowsName);
     const local = location.origin === 'http://127.0.0.1:8787';
     const publicEndpoint = document.querySelector('meta[name="sa-reply-endpoint"]')?.content.trim();
     if (!local && !publicEndpoint) return fallback;
@@ -357,7 +355,7 @@ async function getReplies(phase, givenName) {
         if (!local && (endpoint.protocol !== 'https:' || endpoint.username || endpoint.password)) {
             return fallback;
         }
-        const recent = transcriptWindow(history, local ? 8 : 6);
+        const recent = transcriptWindow(history, local ? 8 : 6, closing ? 4 : 3);
         const payload = local
             ? { instructions: buildB147Prompt(phase, history, knowsName), history: recent }
             : { phase, history: recent, knowsName };
@@ -370,7 +368,8 @@ async function getReplies(phase, givenName) {
         });
         if (!response.ok) return fallback;
         const { reply } = await response.json();
-        return readB147Reply(reply, history, knowsName) ?? fallback;
+        const parsed = closing ? readB147Closing(reply, history, knowsName) : readB147Reply(reply, history, knowsName);
+        return parsed ?? fallback;
     } catch {
         return fallback;
     }
@@ -387,6 +386,8 @@ async function handleSend() {
     elements.userInput.value = '';
     disableUserInput();
 
+    await waitForQueueEmpty();
+
     const phase = ++state.currentPhase;
     if (phase === 4) {
         state.identity = rememberName(state.conversationHistory);
@@ -395,7 +396,10 @@ async function handleSend() {
 
     loadingIndicator.show();
     const givenName = introducedName(state.conversationHistory);
-    const aiMessages = await getReplies(phase, givenName);
+    // Generate only the sentence that introduces the code. Neither the code nor the ticket goes to the model.
+    const closingTask = phase === 4 ? getReplies(phase, givenName) : null;
+    const codeTask = phase === 4 ? issueConnectionCode().catch(() => null) : null;
+    const aiMessages = closingTask ? scriptedFarewell(state.conversationHistory, Boolean(givenName)) : await getReplies(phase, givenName);
 
     // 隐藏加载指示器
     loadingIndicator.hide();
@@ -413,7 +417,7 @@ async function handleSend() {
 
     // 检查结束
     if (state.currentPhase >= 4) {
-        void showDialogueEnd();
+        void showDialogueEnd(true, closingTask, codeTask);
     } else {
         enableUserInput();
         if (returnFocus && document.activeElement === document.body) elements.userInput.focus();
@@ -482,7 +486,7 @@ function openCodeDialog(trigger) {
     dialog.showModal();
 }
 
-async function showDialogueEnd(openAutomatically = true) {
+async function showDialogueEnd(openAutomatically = true, closingTask = null, codeTask = null) {
     state.dialogueEnded = true;
     disableUserInput();
     if (!state.connectionCode && !state.connectionTicket) {
@@ -508,12 +512,22 @@ async function showDialogueEnd(openAutomatically = true) {
         restartButton.disabled = true;
         try {
             if (!state.connectionCode) {
-                state.connectionCode = await issueConnectionCode();
-                const line = state.connectionCode.startsWith('SA1-')
-                    ? '连接代码在下面。你想再接线，记得收好。'
-                    : `记住这串连接代码：${state.connectionCode}。下次用它来找我。`;
+                if (closingTask) {
+                    loadingIndicator.show();
+                    state.closingLead = await closingTask;
+                    loadingIndicator.hide();
+                    closingTask = null;
+                    persistence.save();
+                }
+                const pending = codeTask;
+                codeTask = null;
+                const code = pending ? await pending : await issueConnectionCode();
+                if (!code) throw new Error('Connection service unavailable');
+                state.connectionCode = code;
+                const lead = state.closingLead || fallbackB147Closing(state.conversationHistory, Boolean(introducedName(state.conversationHistory)));
+                const line = formatB147Closing(lead, code);
                 state.conversationHistory.push({ role: 'sentinel', text: line });
-                messageQueue.add(line, false, { instant: true });
+                messageQueue.add(line, false);
                 persistence.save();
                 await waitForQueueEmpty();
                 endMessage.remove();
@@ -552,6 +566,7 @@ function restartConversation() {
     state.identity = null;
     state.connectionCode = null;
     state.connectionTicket = null;
+    state.closingLead = null;
 
     // 清空消息队列
     messageQueue.clear();
@@ -576,6 +591,7 @@ function restoreConversation() {
     state.identity = saved.identity ?? null;
     state.connectionCode = saved.connectionCode ?? null;
     state.connectionTicket = saved.connectionTicket ?? null;
+    state.closingLead = typeof saved.closingLead === 'string' ? saved.closingLead : null;
     state.phase0Interrupted = true; // 恢复的对话已经跳过了 Phase 0
 
     // 重新渲染所有消息（instant 模式）

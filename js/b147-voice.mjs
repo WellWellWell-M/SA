@@ -23,7 +23,8 @@ B147：现在得挑一句能让你听的。`;
 export const DIRECTIONS = [
     '刚接通。听清玩家说的具体内容；不必开口讨东西。只有对方问你需要什么或愿意给雪，才顺势回应。',
     '只要有回信，连接就比刚才清楚。不要重复报状态；接着上一句话聊。不给雪、不给帮助都不是坏事。',
-    '现在能站起来了。可以随口提到，不必通报。如果对方没报过名、没拒绝或想走，只有真的想知道才问，不解释为通信要求。'
+    '现在能站起来了。可以随口提到，不必通报。如果对方没报过名、没拒绝或想走，只有真的想知道才问，不解释为通信要求。',
+    '这是你断开前最后一条消息。先接住玩家刚说的话，或回扣这次连线里确实出现的一件事，再用你自己的语气引出之后还能接线的凭据。只输出一条，不超过30字；用「这串」「这组」「连接码」或「接线码」引出即可。不要写实际号码、占位符或问句，程序会把真正的号码接在你的话后面。玩家要走就让他走，别要求他再回答。'
 ];
 
 export function dialogueContext(history = [], knowsName = false) {
@@ -44,9 +45,9 @@ export function dialogueContext(history = [], knowsName = false) {
 
 // Keep all player turns in this short demo. Three consecutive reply bubbles
 // must not push an earlier refusal, name, or gift out of the public prompt.
-export function transcriptWindow(history, limit = 8) {
+export function transcriptWindow(history, limit = 8, operatorLimit = 3) {
     let pinned = new Set(history.map((message, i) => message.role === 'operator' ? i : -1)
-        .filter(i => i >= 0).slice(-Math.min(3, limit)));
+        .filter(i => i >= 0).slice(-Math.min(operatorLimit, limit)));
     for (let i = history.length - 1; i >= 0 && pinned.size < limit; i--) pinned.add(i);
     return history.filter((_, i) => pinned.has(i));
 }
@@ -74,6 +75,30 @@ export function fallbackB147(phase, history, knowsName = false) {
     if (phase === 1) return ['我听见了。你那边听着清楚吗？'];
     if (phase === 2) return ['这句不用再说一遍了，我听清了。'];
     return ['我能站起来了。你不用守着我。'];
+}
+
+export function fallbackB147Closing(history, knowsName = false) {
+    const d = dialogueContext(history, knowsName);
+    const last = history.filter(({role}) => role === 'operator').at(-1)?.text.trim() ?? '';
+    if (d.goodbye || /^(?:我)?(?:得|该)走了/u.test(last)) return '去吧。想再接线就用这串';
+    if (d.nameDeclined) return '不用报名。想找我就留着这串';
+    if (history.some(({role, text}) => role === 'operator' &&
+        (dialogueContext([{role, text}]).lamp || /(?:^|[，。])(?:我(?:手里)?|这边)?有(?:一)?盏[^，。！？]{0,4}灯/u.test(text)))) {
+        return '灯留给你。这串能接回来';
+    }
+    if (d.sentSnow) return '那片雪收到了。想回来就用这串';
+    return '信号快断了。下回接线用这串';
+}
+
+export function readB147Closing(raw, history, knowsName = false) {
+    const lines = readB147Reply(raw, history, knowsName);
+    if (lines?.length !== 1 || !/这串|这组|这行|连接码|接线码/u.test(lines[0]) ||
+        /[A-Za-z0-9？?「」『』【】\[\]{}]|占位|实际号码/u.test(lines[0])) return null;
+    return lines[0].replace(/[。！!：:…，,；;\s]+$/u, '');
+}
+
+export function formatB147Closing(lead, code) {
+    return /^[A-Z]{2}\d{4}$/.test(code) ? `${lead}：${code}` : `${lead}，在下面。`;
 }
 
 export function readB147Reply(raw, history, knowsName = false) {
