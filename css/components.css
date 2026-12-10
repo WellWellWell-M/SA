@@ -162,6 +162,11 @@
     opacity: 0.78;
 }
 
+.tech-footer.signal-decay {
+    color: #d4a373;
+    opacity: 0.72;
+}
+
 .tech-footer.signal-stable {
     color: var(--accent);
     opacity: 0.72;
