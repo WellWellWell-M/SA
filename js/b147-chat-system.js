@@ -1,6 +1,6 @@
-import { createConnection } from './connection.mjs?v=b147-dialogue-v5.5.34';
-import { transcriptWindow } from './b147-voice.mjs?v=b147-dialogue-v5.5.34';
-import { freshTurnState, validTurnState, turnPlan, buildTurnPrompt, readModelTurn, applyModelTurn, isReplyRevision, replyRevisionNote, exportSessionMemory } from './b147-turn.mjs?v=b147-dialogue-v5.5.34';
+import { createConnection } from './connection.mjs?v=b147-dialogue-v5.5.35';
+import { transcriptWindow } from './b147-voice.mjs?v=b147-dialogue-v5.5.35';
+import { freshTurnState, validTurnState, turnPlan, buildTurnPrompt, readModelTurn, applyModelTurn, isReplyRevision, replyRevisionNote, exportSessionMemory, applyConnectionCode } from './b147-turn.mjs?v=b147-dialogue-v5.5.35';
 const onPreviewPage=(location.pathname ?? '/model-preview/').split('/').includes('model-preview');
 
 // ==================== 配置 ====================
@@ -422,15 +422,21 @@ async function runModelTurn(returnFocus) {
         showTurnRetry(error.message,returnFocus);
         return;
     }
-    loadingIndicator.hide();
     state.turnState = applyModelTurn(state.turnState,reply);
     state.identity = state.turnState.identity;
+    let spoken = reply.messages;
     if (reply.advance==='end') {
         state.dialogueEnded=true;
         state.connectionTicket=createConnection(state.identity,state.conversationHistory,2);
-        state.closingLead=reply.messages.at(-1);
+        state.closingLead=null;
+        try {
+            state.connectionCode = await issueConnectionCode();
+            spoken = applyConnectionCode(reply.messages, state.connectionCode);
+        } catch {
+            spoken = applyConnectionCode(reply.messages, null);
+        }
     }
-    const spoken=reply.advance==='end' ? reply.messages.slice(0,-1) : reply.messages;
+    loadingIndicator.hide();
     for (const text of spoken) {
         state.conversationHistory.push({role:'sentinel',text});
         messageQueue.add(text,false);

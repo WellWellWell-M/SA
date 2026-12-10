@@ -7,7 +7,8 @@ import {
     buildTurnPrompt,
     readModelTurn,
     applyModelTurn,
-    exportSessionMemory
+    exportSessionMemory,
+    applyConnectionCode
 } from '../js/b147-turn.mjs';
 import { transcriptWindow } from '../js/b147-voice.mjs';
 import { createConnection, decodeConnection } from '../js/connection.mjs';
@@ -290,4 +291,36 @@ test('Group 7: farewell rename syncs identity; lazy single-char acks (1/6/666/ok
     const snowPlan = turnPlan(freshTurnState(), [b('有人吗？'), op('我在')]);
     const splitRes = readModelTurn({ advance: 'ask_snow', messages: ['送我一片雪花吧。没别的意思，就是突然有点想看雪了'], label: '' }, snowPlan);
     assert.deepEqual(splitRes.messages, ['送我一片雪花吧', '没别的意思，就是突然有点想看雪了']);
+});
+
+test('Group 8: XXXXXX placeholder can appear in any farewell bubble, gets replaced cleanly, and is stripped if premature', () => {
+    const fwPlan = turnPlan({ ...freshTurnState(), stage: 'farewell', identity: { name: '林昼', source: 'player' } }, [b('林昼，记下了'), op('嗯')]);
+    const raw = readModelTurn({
+        advance: 'hold',
+        messages: [
+            '信号开始衰减了。这是我的连接代号：XXXXXX。',
+            '虽然不知道下次找回信号是什么时候，但我应该会一直尝试。',
+            '毕竟今天就成功了，不是吗？',
+            '期待再次接收到你的频率，我的向导。'
+        ],
+        label: ''
+    }, fwPlan);
+    // Auto-promoted to end because XXXXXX appeared in farewell
+    assert.equal(raw.advance, 'end');
+    const replaced = applyConnectionCode(raw.messages, 'SU7067');
+    assert.deepEqual(replaced, [
+        '信号开始衰减了',
+        '这是我的连接代号：SU7067',
+        '虽然不知道下次找回信号是什么时候，但我应该会一直尝试',
+        '毕竟今天就成功了，不是吗？',
+        '期待再次接收到你的频率，我的向导'
+    ]);
+
+    // Fallback if model omitted XXXXXX on end turn
+    assert.deepEqual(applyConnectionCode(['信号开始衰减了', '期待再会'], 'AB1234'), ['信号开始衰减了', '期待再会', '连接代号：AB1234']);
+
+    // Premature XXXXXX in name stage is stripped
+    const namePlan = turnPlan({ ...freshTurnState(), stage: 'name', nameAsked: true }, [b('怎么称呼你？'), op('叫我林昼')]);
+    const named = readModelTurn({ advance: 'set_name', messages: ['林昼，记下了', '连接代号：XXXXXX'], label: '林昼' }, namePlan);
+    assert.deepEqual(named.messages, ['林昼，记下了']);
 });
