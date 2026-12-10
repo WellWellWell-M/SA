@@ -1,6 +1,6 @@
-import { createConnection } from './connection.mjs?v=b147-dialogue-v5.5.52';
-import { transcriptWindow } from './b147-voice.mjs?v=b147-dialogue-v5.5.52';
-import { freshTurnState, validTurnState, turnPlan, buildTurnPrompt, readModelTurn, applyModelTurn, isReplyRevision, replyRevisionNote, exportSessionMemory, applyConnectionCode } from './b147-turn.mjs?v=b147-dialogue-v5.5.52';
+import { createConnection } from './connection.mjs?v=b147-dialogue-v5.5.53';
+import { transcriptWindow } from './b147-voice.mjs?v=b147-dialogue-v5.5.53';
+import { freshTurnState, validTurnState, turnPlan, buildTurnPrompt, readModelTurn, applyModelTurn, isReplyRevision, replyRevisionNote, exportSessionMemory, applyConnectionCode } from './b147-turn.mjs?v=b147-dialogue-v5.5.53';
 const onPreviewPage=(location.pathname ?? '/model-preview/').split('/').includes('model-preview');
 
 // ==================== 配置 ====================
@@ -491,10 +491,22 @@ async function runModelTurn(returnFocus) {
     try {
         reply = await fetchModelTurn(plan,state.conversationHistory);
     } catch (error) {
-        loadingIndicator.hide();
-        persistence.save();
-        showTurnRetry(error.message,returnFocus);
-        return;
+        if (!onPreviewPage && error.message === 'unavailable') {
+            await new Promise(resolve => setTimeout(resolve, 450));
+            try {
+                reply = await fetchModelTurn(plan,state.conversationHistory);
+            } catch (retryError) {
+                loadingIndicator.hide();
+                persistence.save();
+                showTurnRetry(retryError.message,returnFocus);
+                return;
+            }
+        } else {
+            loadingIndicator.hide();
+            persistence.save();
+            showTurnRetry(error.message,returnFocus);
+            return;
+        }
     }
     const prevStage = state.turnState.stage;
     state.turnState = applyModelTurn(state.turnState,reply);
