@@ -138,14 +138,16 @@ export function turnPlan(state, history) {
         if (responds && allowProgress && !offered && kind!=='leave' && kind!=='decline') allowed.push('heal_ask');
     }
     if (state.stage==='name') {
-        if (responds && offered) {
+        const cleanLast = last.replace(/[。！!，,；;？?\s]+$/u, '');
+        const modelCanExtractName = responds && state.nameAsked && allowProgress && kind==='normal' && cleanLast && !utterance.test(cleanLast) && !lazyAck.test(cleanLast);
+        if (responds && (offered || modelCanExtractName)) {
             allowed.push('set_name');
-            if (bare && !explicitlyNamed(last)) {
+            if (!explicitlyNamed(last)) {
                 if (state.nudges<2) allowed.push('nudge');
                 if (state.nudges>=1 || turnCount>=4) allowed.push('set_alias');
             }
         }
-        if (responds && !offered) {
+        if (responds && !offered && !modelCanExtractName) {
             if (!state.nameAsked && allowProgress && !['decline','name_refusal','no_alias','delegate'].includes(kind)) allowed.push('ask_name');
             if (allowProgress && (state.nameAsked || kind==='decline' || kind==='name_refusal') && state.nudges<2 && kind!=='leave' && kind!=='no_alias') allowed.push('nudge');
             if (allowProgress && (kind==='delegate'||kind==='name_refusal'||kind==='decline'||kind==='no_alias'||kind==='leave'||state.nudges>=1||stalling)) allowed.push('set_alias');
@@ -306,14 +308,13 @@ export function readModelTurn(value,plan,report=()=>{}) {
     // 硬红线 3：禁止编造“偷看/图景没关严/闯入”等违规设定
     if((advance==='heal'||advance==='heal_ask') && inventedAccess.test(text)) return invalid('healing_invented_lore');
 
-    // 硬红线 4：称呼安全校验（不把「你说吧」「就不」当称呼、不编造自报名；不合规则静默降级为 hold，既不污染称呼也不弹 502 卡死）
+    // 硬红线 4：称呼物理安全底线（把语义提取与人称转换交给模型，程序只拦非法字符/语气词/脏话/未在回复里喊出/no_alias违例）
     let identity = null;
     if(advance==='set_name'||advance==='set_alias') {
         const label = safeLabel(r.label);
-        const badLabel = !label || (utterance.test(label) && !(plan.kind==='no_alias' && label==='向导')) || !text.includes(label);
-        const badPlayerName = advance==='set_name' && label!==plan.offered;
-        const badAlias = advance==='set_alias' && (plan.kind==='no_alias' ? label!=='向导' : /宝宝|亲爱的|主人|老婆|老公|蠢|傻|笨|废|妈的/u.test(label));
-        if(badLabel || badPlayerName || badAlias) {
+        const badLabel = !label || (utterance.test(label) && !(plan.kind==='no_alias' && label==='向导')) || lazyAck.test(label) || !text.includes(label);
+        const badSafety = plan.kind==='no_alias' ? label!=='向导' : /宝宝|亲爱的|主人|老婆|老公|蠢|傻|笨|废|妈的/u.test(label);
+        if(badLabel || badSafety) {
             advance = 'hold';
         } else {
             identity = { name:label, source: advance==='set_name' ? 'player' : plan.kind==='no_alias' ? 'anonymous' : 'nickname' };

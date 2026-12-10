@@ -331,4 +331,17 @@ test('Group 8: XXXXXX placeholder can appear in any farewell bubble, gets replac
 
     const nonCall = turnPlan({ ...freshTurnState(), stage: 'name', nameAsked: true }, [b('怎么称呼你？'), op('你叫什么')]);
     assert.equal(nonCall.offered, null);
+
+    // Model-led pronoun adaptation & natural-sentence name extraction pass directly without exact regex match
+    const pronounPlan = turnPlan({ ...freshTurnState(), stage: 'name', nameAsked: true }, [b('怎么称呼你？'), op('你的小学老师')]);
+    assert.ok(pronounPlan.allowed.includes('set_name'));
+    const pronounConfirmed = readModelTurn({ advance: 'set_name', messages: ['那就先记下我的小学老师了，不介意吧？'], label: '我的小学老师' }, pronounPlan);
+    assert.equal(pronounConfirmed.advance, 'set_name');
+    assert.deepEqual(pronounConfirmed.identity, { name: '我的小学老师', source: 'player' });
+
+    const naturalSentencePlan = turnPlan({ ...freshTurnState(), stage: 'name', nameAsked: true }, [b('怎么称呼你？'), op('大家平时都喊我老张')]);
+    assert.ok(naturalSentencePlan.allowed.includes('set_name'));
+    const naturalConfirmed = readModelTurn({ advance: 'set_name', messages: ['好，老张，记住了'], label: '老张' }, naturalSentencePlan);
+    assert.equal(naturalConfirmed.advance, 'set_name');
+    assert.deepEqual(naturalConfirmed.identity, { name: '老张', source: 'player' });
 });
