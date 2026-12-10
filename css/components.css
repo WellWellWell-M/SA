@@ -147,6 +147,60 @@
     /* 60% 不透明度 */
     text-transform: uppercase;
     /* 文字转大写 */
+    font-variant-numeric: tabular-nums;
+    transition: color 0.45s ease, opacity 0.45s ease, text-shadow 0.45s ease;
+}
+
+.tech-footer.signal-critical {
+    color: #ff6b6b;
+    opacity: 0.85;
+    animation: signal-critical-pulse 2.2s ease-in-out infinite;
+}
+
+.tech-footer.signal-warning {
+    color: #ffb86c;
+    opacity: 0.78;
+}
+
+.tech-footer.signal-stable {
+    color: var(--accent);
+    opacity: 0.72;
+}
+
+.tech-footer.signal-surge {
+    color: var(--accent);
+    opacity: 0.95;
+    animation: signal-surge-flash 1s ease-out;
+}
+
+@keyframes signal-critical-pulse {
+    0%, 100% { opacity: 0.88; }
+    50% { opacity: 0.48; }
+}
+
+@keyframes signal-surge-flash {
+    0% {
+        color: #ffb86c;
+        opacity: 0.95;
+        text-shadow: 0 0 8px rgba(255, 184, 108, 0.45);
+    }
+    45% {
+        color: #8be9fd;
+        opacity: 1;
+        text-shadow: 0 0 12px rgba(80, 250, 123, 0.65);
+    }
+    100% {
+        color: var(--accent);
+        opacity: 0.72;
+        text-shadow: none;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .tech-footer.signal-critical,
+    .tech-footer.signal-surge {
+        animation: none;
+    }
 }
 
 /* ========================================

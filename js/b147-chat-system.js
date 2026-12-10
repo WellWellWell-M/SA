@@ -1,6 +1,6 @@
-import { createConnection } from './connection.mjs?v=b147-dialogue-v5.5.44';
-import { transcriptWindow } from './b147-voice.mjs?v=b147-dialogue-v5.5.44';
-import { freshTurnState, validTurnState, turnPlan, buildTurnPrompt, readModelTurn, applyModelTurn, isReplyRevision, replyRevisionNote, exportSessionMemory, applyConnectionCode } from './b147-turn.mjs?v=b147-dialogue-v5.5.44';
+import { createConnection } from './connection.mjs?v=b147-dialogue-v5.5.45';
+import { transcriptWindow } from './b147-voice.mjs?v=b147-dialogue-v5.5.45';
+import { freshTurnState, validTurnState, turnPlan, buildTurnPrompt, readModelTurn, applyModelTurn, isReplyRevision, replyRevisionNote, exportSessionMemory, applyConnectionCode } from './b147-turn.mjs?v=b147-dialogue-v5.5.45';
 const onPreviewPage=(location.pathname ?? '/model-preview/').split('/').includes('model-preview');
 
 // ==================== 配置 ====================
@@ -167,6 +167,69 @@ const loadingIndicator = {
     }
 };
 
+// ==================== 信号纯度动态读数 ====================
+
+const PHASE0_PURITIES = [19, 17, 15, 12];
+
+function signalFooterState(purity, surge = false) {
+    const value = Math.max(1, Math.min(99, Math.round(Number.isFinite(purity) ? purity : 94)));
+    if (surge) return { value, text: `SIGNAL PURITY: ${value}% // LINK STABILIZED`, cls: 'signal-surge' };
+    if (value <= 25) return { value, text: `SIGNAL PURITY: ${value}% // CRITICAL`, cls: 'signal-critical' };
+    if (value <= 59) return { value, text: `SIGNAL PURITY: ${value}% // UNSTABLE`, cls: 'signal-warning' };
+    return { value, text: `SIGNAL PURITY: ${value}%`, cls: 'signal-stable' };
+}
+
+function turnPurities(prevStage, reply, plan, count) {
+    const n = Math.max(1, count);
+    if (reply.advance === 'end') {
+        const start = plan.signalLow || plan.signalCritical ? 36 : 52;
+        const end = 7;
+        return Array.from({ length: n }, (_, i) => ({
+            purity: n === 1 ? end : Math.round(start - ((start - end) * i) / (n - 1)),
+            surgeFrom: null
+        }));
+    }
+    if (reply.advance === 'heal' || reply.advance === 'heal_ask') {
+        return Array.from({ length: n }, (_, i) => ({
+            purity: i === 0 ? 94 : (i % 2 === 1 ? 95 : 94),
+            surgeFrom: i === 0 ? 28 : null
+        }));
+    }
+    if (prevStage === 'snow' || prevStage === 'heal') {
+        return Array.from({ length: n }, (_, i) => ({
+            purity: Math.min(28, 22 + i * 2),
+            surgeFrom: null
+        }));
+    }
+    if (plan.signalLow) {
+        return Array.from({ length: n }, (_, i) => ({
+            purity: Math.max(34, 48 - i * 4),
+            surgeFrom: null
+        }));
+    }
+    const base = Math.max(76, 94 - Math.max(0, (plan.turnCount || 3) - 3) * 3);
+    return Array.from({ length: n }, (_, i) => ({
+        purity: Math.max(72, base - (i % 2)),
+        surgeFrom: null
+    }));
+}
+
+function animateSignalSurge(footerEl, fromValue, toValue) {
+    if (!footerEl || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const duration = 780;
+    const start = performance.now();
+    const step = (now) => {
+        const t = Math.min(1, (now - start) / duration);
+        const eased = 1 - Math.pow(1 - t, 3);
+        const current = Math.round(fromValue + (toValue - fromValue) * eased);
+        footerEl.textContent = t < 1
+            ? `SIGNAL PURITY: ${current}% // STABILIZING`
+            : `SIGNAL PURITY: ${toValue}% // LINK STABILIZED`;
+        if (t < 1) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+}
+
 // ==================== 消息队列系统 ====================
 
 class MessageQueue {
@@ -202,9 +265,12 @@ class MessageQueue {
             await this.delay(options.preDelay);
         }
 
-        const messageElement = this.createMessageElement(text, isOperator);
+        const messageElement = this.createMessageElement(text, isOperator, options);
         elements.chatbox.appendChild(messageElement);
         const contentElement = messageElement.querySelector('p');
+        if (!isOperator && Number.isFinite(options.surgeFrom)) {
+            animateSignalSurge(messageElement.querySelector('.tech-footer'), options.surgeFrom, options.purity ?? 94);
+        }
 
         if (options.instant || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
             contentElement.textContent = text;
@@ -218,7 +284,7 @@ class MessageQueue {
         this.process();
     }
 
-    createMessageElement(text, isOperator) {
+    createMessageElement(text, isOperator, options = {}) {
         const row = document.createElement('div');
         row.className = `message-row ${isOperator ? 'message-operator' : 'message-sentinel'}`;
 
@@ -227,15 +293,15 @@ class MessageQueue {
             `<span class="text-xl">⚔️</span> <span>[SENTINEL_B147] // INCOMING STREAM</span>`;
 
         const colorClass = isOperator ? 'text-[var(--primary)]' : 'text-gray-300';
-        const techFooter = isOperator ?
-            'UPLOAD STATUS: SUCCESS' :
-            'SIGNAL PURITY: 94%';
+        const signal = isOperator ? null : signalFooterState(options.purity, Number.isFinite(options.surgeFrom));
+        const techFooter = isOperator ? 'UPLOAD STATUS: SUCCESS' : signal.text;
+        const footerClass = isOperator ? 'text-[var(--primary)]/70' : signal.cls;
 
         row.innerHTML = `
             <div class="message-meta">${meta}</div>
             <div class="message-bubble">
                 <p class="${colorClass} text-lg"></p>
-                <div class="tech-footer ${isOperator ? 'text-[var(--primary)]/70' : 'text-[var(--accent)]/70'}">
+                <div class="tech-footer ${footerClass}">
                     ${techFooter}
                 </div>
             </div>
@@ -290,7 +356,8 @@ async function startPhase0() {
         const msg = CONFIG.phase0Messages[i];
         messageQueue.add(msg.text, false, {
             instant: msg.instant,
-            preDelay: msg.delay || 0
+            preDelay: msg.delay || 0,
+            purity: PHASE0_PURITIES[i] ?? 12
         });
 
         await waitForQueueEmpty();
@@ -422,6 +489,7 @@ async function runModelTurn(returnFocus) {
         showTurnRetry(error.message,returnFocus);
         return;
     }
+    const prevStage = state.turnState.stage;
     state.turnState = applyModelTurn(state.turnState,reply);
     state.identity = state.turnState.identity;
     let spoken = reply.messages;
@@ -437,9 +505,12 @@ async function runModelTurn(returnFocus) {
         }
     }
     loadingIndicator.hide();
-    for (const text of spoken) {
-        state.conversationHistory.push({role:'sentinel',text});
-        messageQueue.add(text,false);
+    const purities = turnPurities(prevStage, reply, plan, spoken.length);
+    for (let i = 0; i < spoken.length; i++) {
+        const text = spoken[i];
+        const { purity, surgeFrom } = purities[i];
+        state.conversationHistory.push({role:'sentinel',text,purity});
+        messageQueue.add(text,false,{purity,surgeFrom});
     }
     await waitForQueueEmpty();
     persistence.save();
@@ -647,7 +718,7 @@ function restoreConversation() {
     elements.chatbox.innerHTML = '';
     for (const msg of saved.history) {
         const isOperator = msg.role === 'operator';
-        const row = messageQueue.createMessageElement(msg.text, isOperator);
+        const row = messageQueue.createMessageElement(msg.text, isOperator, { purity: msg.purity });
         const contentEl = row.querySelector('p');
         contentEl.textContent = msg.text;
         elements.chatbox.appendChild(row);
