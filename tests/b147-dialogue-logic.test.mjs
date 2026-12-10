@@ -190,7 +190,7 @@ test('Group 5a: 1st hostile message holds calmly; 2nd hostile message or direct 
     assert.equal(decodeConnection(ticket2).source, 'anonymous');
 });
 
-test('Group 5b: off-topic stalling relaxes progress after 3 turns; turn 10 warns and turn 12 forces signal-attenuation exit', () => {
+test('Group 5b: off-topic stalling relaxes progress after 3 turns; turn 9 warns and turn 10 forces signal-attenuation exit', () => {
     const s = makeSession();
     let { plan } = s.send('我在');
     s.reply(plan, 'ask_snow', ['送我一片雪花？']);
@@ -214,32 +214,26 @@ test('Group 5b: off-topic stalling relaxes progress after 3 turns; turn 10 warns
     assert.match(buildTurnPrompt(plan), /岔开话题/);
     s.reply(plan, 'ask_name', ['这不重要', '先告诉我怎么称呼你？']);
 
-    // Keep chatting off-topic through turn 10 (warning) and turn 12 (hard cap)
-    // Currently at 5 player turns; push to turn 10
-    for (let i = 6; i <= 9; i++) {
+    // Keep chatting off-topic through turn 9 (warning) and turn 10 (hard cap)
+    // Currently at 5 player turns; push to turn 8
+    for (let i = 6; i <= 8; i++) {
         ({ plan } = s.send(`还有个问题${i}？`));
         assert.equal(plan.signalLow, false);
         assert.equal(plan.signalCritical, false);
         s.reply(plan, 'hold', [`先回答第${i}个`]);
     }
 
-    // Turn 10 -> soft warning
+    // Turn 9 -> soft warning
     ({ plan } = s.send('等等，我还想聊'));
-    assert.equal(plan.turnCount, 10);
+    assert.equal(plan.turnCount, 9);
     assert.equal(plan.signalLow, true);
     assert.equal(plan.signalCritical, false);
-    assert.match(buildTurnPrompt(plan), /只剩一两轮/);
-    s.reply(plan, 'hold', ['信号确实快撑不住了，抓紧说']);
+    assert.match(buildTurnPrompt(plan), /最后一轮/);
+    s.reply(plan, 'hold', ['信号似乎不太稳定，大概只剩最后一两句了']);
 
-    // Turn 11 -> still soft warning
-    ({ plan } = s.send('你还能撑多久？'));
-    assert.equal(plan.turnCount, 11);
-    assert.equal(plan.signalLow, true);
-    s.reply(plan, 'hold', ['大概就剩这一两句了']);
-
-    // Turn 12 -> hard cap forces ['end'] even if player begs to keep talking
+    // Turn 10 -> hard cap forces ['end'] even if player begs to keep talking
     ({ plan } = s.send('别挂，我还有话要说'));
-    assert.equal(plan.turnCount, 12);
+    assert.equal(plan.turnCount, 10);
     assert.equal(plan.signalCritical, true);
     assert.deepEqual(plan.allowed, ['end']);
     assert.match(buildTurnPrompt(plan), /撑到极限/);

@@ -65,8 +65,8 @@ const fakeCode = /\b(?:[A-Z]{2}\d{4}|SA1-[A-Za-z0-9_-]+)\b/u;
 const inventedAccess = /图景.{0,6}(?:没关严|敞开|开着)|偷看|偷读|窥探|白蹭|闯进/u;
 const utterance = /^(?:你说|你猜|你定|你来|你取|少打听|别打听|随便|随你|好的?|嗯+|哦+|哼+|哈+|呵+|嘿+|诶+|欸+|唉+|啊+|呀+|呃+|唔+|行|喂|就不|才不|偏不|再见|完了|算了|没(?:事|懂)|明白|知道|谢谢|不用|不了|不想|不说|不报|不给|哪里|为什么|什么|听见|我在|我得|我先|没意思|真(?:的|吗)|是吗|不是|叫我|向导|匿名|谁|秘密)(?:$|[。！?？]|.{0,2}$)/u;
 const lazyAck = /^(?:[0-9a-zA-Z]|666+|233+|886|ok|okay|yes|no|hi|hey|yo|lol|hmm+|uh+|em+|ha+)$/iu;
-const SOFT_TURN_WARN = 10;
-const HARD_TURN_LIMIT = 12;
+const SOFT_TURN_WARN = 9;
+const HARD_TURN_LIMIT = 10;
 
 function safeLabel(value) {
     const s = typeof value === 'string' ? value.trim().replace(/^[「『“"]+|[」』”"]+$/gu,'') : '';
@@ -184,7 +184,7 @@ export function buildTurnPrompt(plan, persona = B147_PERSONA) {
         kind==='hostile' ? '对方语气很冲或带骂人。保持冷静、不卑不亢，不对骂、不说教、也不讨好；简短接住对方不想聊的情绪、给个台阶，本轮不推主线。' : '',
         hostileExit ? '对方连续骂人或明确赶人。保持体面、不争辩、不说教，顺势说明「信号」开始「衰减」得先断开了；简短提醒自己是哨兵B147，并用占位符「XXXXXX」给出连接代号（如「这是我的连接代号：XXXXXX」），不限在最后一条。' : '',
         signalCritical && !hostileExit ? '精神连接已经撑到极限，本轮必须断开。无论对方还在问什么或挽留，先简短接住对方这句，再明确说明「信号」已经「衰减」到撑不住了；提醒对方记住哨兵B147，并用占位符「XXXXXX」给出连接代号（如「这是我的连接代号：XXXXXX」），给完代号后可再补一句自然收尾。' : '',
-        signalLow ? '精神连接的信号已经明显变弱，大概只剩一两轮了。正常回应对方，同时轻轻提一句信号快撑不住了，为马上断开做铺垫。' : '',
+        signalLow ? '精神连接的信号似乎不太稳定，大概只剩最后一轮了。正常回应对方，同时轻轻提一句信号不太稳、快撑不住了，为下一轮断开做铺垫。' : '',
         stalling ? '对方连续几轮一直在岔开话题或连环发问。先简短接住对方这句，再顺势把当前主线往前推一步，别一直原地打转。' : '',
         !hostileExit && !signalCritical && state.stage==='farewell' && allowed.includes('set_name') && offered ? '对方想把称呼改成'+JSON.stringify(offered)+'。顺势认下这个新称呼（advance 选 set_name，label 填'+JSON.stringify(offered)+'），本轮先不告别。' : '',
         !hostileExit && !signalCritical && state.stage==='name' ? (state.nameAsked ? (state.nudges>=1 ? '你已经问过好几轮称呼了，别再反复讨名字。直接顺着这局聊过的具体细节、对方的说话脾气或雪花意象，现场替对方起一个简洁、克制的专属代号，用商量或顺势记下的口吻说出来。' : '你已经问过称呼。对方不肯给真名就邀请留代号，或直接顺着对话细节与对方脾气现场替对方取一个简洁、克制的代号，用商量口吻说出来，别重复逼问。') : '还没问过称呼。对方没有主动给出、不在追问别的时，就主动问。') : '',
