@@ -1,6 +1,6 @@
-import { createConnection } from './connection.mjs?v=b147-dialogue-v5.5.31';
-import { transcriptWindow } from './b147-voice.mjs?v=b147-dialogue-v5.5.31';
-import { freshTurnState, validTurnState, turnPlan, buildTurnPrompt, readModelTurn, applyModelTurn, isReplyRevision, replyRevisionNote, exportSessionMemory } from './b147-turn.mjs?v=b147-dialogue-v5.5.31';
+import { createConnection } from './connection.mjs?v=b147-dialogue-v5.5.32';
+import { transcriptWindow } from './b147-voice.mjs?v=b147-dialogue-v5.5.32';
+import { freshTurnState, validTurnState, turnPlan, buildTurnPrompt, readModelTurn, applyModelTurn, isReplyRevision, replyRevisionNote, exportSessionMemory } from './b147-turn.mjs?v=b147-dialogue-v5.5.32';
 const onPreviewPage=(location.pathname ?? '/model-preview/').split('/').includes('model-preview');
 
 // ==================== 配置 ====================
@@ -126,7 +126,7 @@ const loadingIndicator = {
             </div>
             <div class="message-bubble loading-bubble">
                 <p class="text-[var(--accent)] text-sm mono loading-text">
-                    ${this.frames[0]} 正在建立信号连接...
+                    ${this.frames[0]} 正在捕获B147回传信号...
                 </p>
             </div>
         `;
@@ -138,10 +138,10 @@ const loadingIndicator = {
         // 动画循环
         this.frameIndex = 0;
         const messages = [
-            '正在建立信号连接...',
-            '解析信号频率...',
-            '同步意识通道...',
-            '等待哨兵响应...'
+            '正在捕获B147回传信号...',
+            '精神链路存在衰减，正在解析频段...',
+            '同步哨兵—向导意识波段...',
+            '等待B147信号回传...'
         ];
         let msgIndex = 0;
 
@@ -387,9 +387,9 @@ function showTurnRetry(reason, returnFocus) {
     row.className = 'dialogue-end-container';
     const status = document.createElement('p');
     status.setAttribute('role','status');
-    status.textContent = reason === 'budget' ? '当前连接额度暂已用完。'
-        : reason === 'rate' ? '信号频道拥挤，稍等片刻再重试。你的话还在。'
-        : 'B147信号暂时中断。你的话还在，可以重试。';
+    status.textContent = reason === 'budget' ? '通讯链路能量耗尽，当前频段暂时关闭。'
+        : reason === 'rate' ? '当前频段过载，请稍候重新发出指令。'
+        : 'B147信号暂时中断，可尝试重新发出指令。';
     const retry = document.createElement('button');
     retry.type = 'button';
     retry.className = 'restart-btn';
