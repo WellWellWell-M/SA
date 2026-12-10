@@ -277,9 +277,17 @@ test('Group 7: farewell rename syncs identity; lazy single-char acks (1/6/666/ok
     assert.equal(updated.stage, 'farewell');
     assert.deepEqual(updated.identity, { name: '林昼', source: 'player' });
 
-    // Refusing current alias without giving a new name blocks end
+    // Refusing current alias (e.g. "不行" / "别叫我冷空气") blocks end and unlocks set_alias to pick a replacement or neutral 向导
     const rejectOnly = turnPlan(fwState, [b('就叫你冷空气吧'), op('别叫我冷空气')]);
-    assert.deepEqual(rejectOnly.allowed, ['hold']);
+    assert.deepEqual(rejectOnly.allowed, ['hold', 'set_alias']);
+    const shortReject = turnPlan(fwState, [b('那我暂时把你记成「冷空气」，可以吗？'), op('不行')]);
+    assert.deepEqual(shortReject.allowed, ['hold', 'set_alias']);
+    assert.equal(shortReject.rejectingAlias, true);
+    assert.match(buildTurnPrompt(shortReject), /绝不告别/);
+    // Keeping the rejected alias is silently degraded to hold; settling on neutral 向导 or a new alias succeeds
+    assert.equal(readModelTurn({ advance: 'set_alias', messages: ['那还是叫冷空气吧'], label: '冷空气' }, shortReject).advance, 'hold');
+    const neutralReset = readModelTurn({ advance: 'set_alias', messages: ['好，听你的，那还是直接叫你向导吧'], label: '向导' }, shortReject);
+    assert.deepEqual(neutralReset.identity, { name: '向导', source: 'anonymous' });
 
     // Internal Chinese periods automatically split into separate bubbles so no bubble has a mid-period and bare ending
     const snowPlan = turnPlan(freshTurnState(), [b('有人吗？'), op('我在')]);

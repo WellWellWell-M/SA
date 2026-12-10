@@ -60,6 +60,7 @@ const directDismiss = /(?:^|[，。！？!?,;；\s])(?:滚(?:蛋|粗|开)?|去�
 const hostile = /(?:^|[，。！？!?,;；\s])(?:滚(?:蛋|粗|开)?|闭嘴|去死|死开|别烦我|别来烦我|傻逼|傻B|煞笔|沙雕|智障|脑残|神经病|有病(?:吧|啊)?|草泥马|操你妈|妈的|他妈的|操你|去你妈|废物|垃圾)(?:$|[，。！？!?,;；\s]|.{0,4}$)/iu;
 const snowRefusal = /^(?:不(?=[。！!，,；;？?\s]|$)|不行|不给|不送|不要|不想给|不帮|不可能|拒绝|就不|才不|偏不|没有雪|没雪)/u;
 const noAlias = /(?:别|不要|不用)给我起(?:任何)?(?:名字|外号|代号)|不(?:要|留)(?:任何)?代号/u;
+const rejectAlias = /^(?:不(?=[。！!，,；;？?\s]|$)|不行|不可以|不要|不好|不好听|不喜欢|不想|不满意|拒绝|换一个|换个|重新取|重取|再想一个|别叫这个|别这么叫|不叫这个|不要这个)(?:[。！!，,；;？?吧啊呀呢\s]*|$)|别(?:这么叫|叫我这个|叫我|起这个)|不要这个(?:名字|代号|称呼)|换(?:一)?个(?:名字|代号|称呼)|不喜欢这个/u;
 const nameCue = /怎么称呼|怎么叫你|叫你什么|叫什么名字|(?:留|取|报|给).{0,4}(?:代号|称呼)|你叫什么/u;
 const fakeCode = /\b(?:[A-Z]{2}\d{4}|SA1-[A-Za-z0-9_-]+)\b/u;
 const inventedAccess = /图景.{0,6}(?:没关严|敞开|开着)|偷看|偷读|窥探|白蹭|闯进/u;
@@ -153,15 +154,20 @@ export function turnPlan(state, history) {
             if (allowProgress && (kind==='delegate'||kind==='name_refusal'||kind==='decline'||kind==='no_alias'||kind==='leave'||state.nudges>=1||stalling)) allowed.push('set_alias');
         }
     }
+    let rejectingAlias = false;
     if (state.stage==='farewell') {
         const renaming = responds && Boolean(explicitlyNamed(last)) && offered !== state.identity?.name;
+        const wantsNeutral = /(?:就)?叫(?:我)?向导/u.test(last) && state.identity?.name !== '向导';
+        rejectingAlias = responds && (rejectAlias.test(last) || wantsNeutral || kind === 'no_alias' || kind === 'delegate' || /再(?:取|起|想|换)(?:一)?个/u.test(last));
         if (renaming) {
             allowed.push('set_name');
-        } else if (responds && allowProgress && !/别(?:这么叫|叫我这个|叫我)|不要这个(?:名字|代号|称呼)/u.test(last)) {
+        } else if (rejectingAlias) {
+            allowed.push('set_alias');
+        } else if (responds && allowProgress) {
             allowed.push('end');
         }
     }
-    return { kind, last, askedEarlier, offered, declineEver:inputs.some(m=>noName.test(m.text)), allowed, state, turnCount, signalLow, signalCritical:false, hostileExit:false, stalling };
+    return { kind, last, askedEarlier, offered, declineEver:inputs.some(m=>noName.test(m.text)), allowed, state, turnCount, signalLow, signalCritical:false, hostileExit:false, stalling, rejectingAlias };
 }
 
 // ==================== 3. 分层提示词组装（Layered Injection） ====================
@@ -189,6 +195,7 @@ export function buildTurnPrompt(plan, persona = B147_PERSONA) {
         signalLow ? '精神连接的信号似乎不太稳定，大概只剩最后一轮了。正常回应对方，同时轻轻提一句信号不太稳、快撑不住了，为下一轮断开做铺垫。' : '',
         stalling ? '对方连续几轮一直在岔开话题或连环发问。先简短接住对方这句，再顺势把当前主线往前推一步，别一直原地打转。' : '',
         !hostileExit && !signalCritical && state.stage==='farewell' && allowed.includes('set_name') && offered ? '对方想把称呼改成'+JSON.stringify(offered)+'。顺势认下这个新称呼（advance 选 set_name，label 填'+JSON.stringify(offered)+'），本轮先不告别。' : '',
+        !hostileExit && !signalCritical && state.stage==='farewell' && plan.rejectingAlias ? '对方不接受刚才提议的称呼'+JSON.stringify(state.identity?.name ?? '')+'。称呼还没定下，本轮绝不告别、不发连接代号！先干脆答应不这么叫，然后结合这局聊过的细节再换一个更克制的代号，或征询对方是否直接保留中性称呼「向导」或自己定一个（若定下新代号或「向导」，advance 选 set_alias 且 label 填新称呼；若只先征询意见，advance 选 hold）。' : '',
         !hostileExit && !signalCritical && state.stage==='name' ? (state.nameAsked ? (state.nudges>=1 ? '你已经问过好几轮称呼了，别再反复讨名字。直接顺着这局聊过的具体细节、对方的说话脾气或雪花意象，现场替对方起一个简洁、克制的专属代号，用商量或顺势记下的口吻说出来。' : '你已经问过称呼。对方不肯给真名就邀请留代号，或直接顺着对话细节与对方脾气现场替对方取一个简洁、克制的代号，用商量口吻说出来，别重复逼问。') : '还没问过称呼。对方没有主动给出、不在追问别的时，就主动问。') : '',
         kind==='snow_refusal' ? '上一轮求的是雪。这句拒绝的是送雪，不是拒绝继续对话。先坦然接住，只说在收到对方回话时就已经从对方的精神图景里看见了雪花并得到久违的精神疏导，向对方道谢；对方没追问就先不科普原理。' : '',
         kind==='name_refusal' ? '你上一轮问的是名字，所以「不给」是在拒绝留名，不是在谈雪。先接住拒绝，然后二选一：轻问一次（可以只说你确实很想知道），或顺着刚才聊过的具体话定一个克制的代号。对方说只是路过，就可以叫路过的向导。不要把整句玩家输入照抄成真名。只选一种。' : '',
@@ -312,12 +319,14 @@ export function readModelTurn(value,plan,report=()=>{}) {
     let identity = null;
     if(advance==='set_name'||advance==='set_alias') {
         const label = safeLabel(r.label);
-        const badLabel = !label || (utterance.test(label) && !(plan.kind==='no_alias' && label==='向导')) || lazyAck.test(label) || !text.includes(label);
+        const neutralAlias = advance==='set_alias' && label==='向导';
+        const keptRejected = plan.state.stage==='farewell' && plan.rejectingAlias && label===plan.state.identity?.name;
+        const badLabel = !label || (utterance.test(label) && !neutralAlias) || lazyAck.test(label) || !text.includes(label) || keptRejected;
         const badSafety = plan.kind==='no_alias' ? label!=='向导' : /宝宝|亲爱的|主人|老婆|老公|蠢|傻|笨|废|妈的/u.test(label);
         if(badLabel || badSafety) {
             advance = 'hold';
         } else {
-            identity = { name:label, source: advance==='set_name' ? 'player' : plan.kind==='no_alias' ? 'anonymous' : 'nickname' };
+            identity = { name:label, source: advance==='set_name' ? 'player' : (plan.kind==='no_alias' || neutralAlias) ? 'anonymous' : 'nickname' };
         }
     }
 
