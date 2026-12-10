@@ -46,7 +46,7 @@ function renderPersonaPrompt(persona = B147_PERSONA) {
 }
 
 // ==================== 2. 意图识别与前置状态机（Flow Engine） ====================
-const callName = /(?:^|[，。！？,；;\s])(?:我叫|我的名字(?:是|叫)|(?:请)?叫我|你(?:就)?叫我|代号(?:是|叫))[：:\s]*([^，。！？、,!?\n；;]+)/u;
+const callName = /(?:^|[，。！？,；;\s])(?:我叫|我的名字(?:是|叫)|(?:请)?叫我|你(?:就)?叫我|代号(?:是|叫)|(?:就)?叫(?!(?:什么|啥|谁|你|他|她|它|这|那|吧|吗|呢|不)))[：:\s]*([^，。！？、,!?\n；;]+)/u;
 const noName = /不想说|不报(?:名|名字)|名字不报|不留名|别(?:再)?问(?:我)?(?:的)?名字|(?:不说|不告诉)(?:你)?(?:我的)?(?:真名|名字)|少打听/u;
 const delegate = /^(?:那)?(?:你(?:说吧|定吧|决定吧|取吧|来取|想一个|给我取(?:一个)?)|随便(?:你)?|随你(?:取)?|给我起个代号)(?:[。！!？? ]*)$/u;
 const repair = /看(?:见|到)我的问题|你(?:有)?没有回答|还没答|没回我刚才|答非所问|我问的不是/u;
@@ -142,7 +142,7 @@ export function turnPlan(state, history) {
             allowed.push('set_name');
             if (bare && !explicitlyNamed(last)) {
                 if (state.nudges<2) allowed.push('nudge');
-                if (state.nudges>=1) allowed.push('set_alias');
+                if (state.nudges>=1 || turnCount>=4) allowed.push('set_alias');
             }
         }
         if (responds && !offered) {

@@ -323,4 +323,18 @@ test('Group 8: XXXXXX placeholder can appear in any farewell bubble, gets replac
     const namePlan = turnPlan({ ...freshTurnState(), stage: 'name', nameAsked: true }, [b('怎么称呼你？'), op('叫我林昼')]);
     const named = readModelTurn({ advance: 'set_name', messages: ['林昼，记下了', '连接代号：XXXXXX'], label: '林昼' }, namePlan);
     assert.deepEqual(named.messages, ['林昼，记下了']);
+
+    // Short "叫XXX" / "就叫XXX" (without 我) extracts the name cleanly without blocking set_name
+    const shortCall = turnPlan({ ...freshTurnState(), stage: 'name', nameAsked: true }, [b('怎么称呼你？'), op('叫张老师')]);
+    assert.equal(shortCall.offered, '张老师');
+    assert.ok(shortCall.allowed.includes('set_name'));
+    const confirmed = readModelTurn({ advance: 'set_name', messages: ['好，张老师'], label: '张老师' }, shortCall);
+    assert.equal(confirmed.advance, 'set_name');
+    assert.deepEqual(confirmed.identity, { name: '张老师', source: 'player' });
+
+    const shortCall2 = turnPlan({ ...freshTurnState(), stage: 'name', nameAsked: true }, [b('怎么称呼你？'), op('就叫小满')]);
+    assert.equal(shortCall2.offered, '小满');
+
+    const nonCall = turnPlan({ ...freshTurnState(), stage: 'name', nameAsked: true }, [b('怎么称呼你？'), op('你叫什么')]);
+    assert.equal(nonCall.offered, null);
 });
