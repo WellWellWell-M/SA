@@ -43,7 +43,7 @@ function renderPersonaPrompt(persona = B147_PERSONA) {
 }
 
 // ==================== 2. 意图识别与前置状态机（Flow Engine） ====================
-const callName = /^(?:我叫|我的名字(?:是|叫)|(?:请)?叫我|你(?:就)?叫我|代号(?:是|叫))[：:\s]*([^，。！？、,!?\n；;]+)/u;
+const callName = /(?:^|[，。！？,；;\s])(?:我叫|我的名字(?:是|叫)|(?:请)?叫我|你(?:就)?叫我|代号(?:是|叫))[：:\s]*([^，。！？、,!?\n；;]+)/u;
 const noName = /不想说|不报(?:名|名字)|名字不报|不留名|别(?:再)?问(?:我)?(?:的)?名字|(?:不说|不告诉)(?:你)?(?:我的)?(?:真名|名字)|少打听/u;
 const delegate = /^(?:那)?(?:你(?:说吧|定吧|决定吧|取吧|来取|想一个|给我取(?:一个)?)|随便(?:你)?|随你(?:取)?|给我起个代号)(?:[。！!？? ]*)$/u;
 const repair = /看(?:见|到)我的问题|你(?:有)?没有回答|还没答|没回我刚才|答非所问|我问的不是/u;
@@ -61,6 +61,7 @@ const nameCue = /怎么称呼|怎么叫你|叫你什么|叫什么名字|(?:留|�
 const fakeCode = /\b(?:[A-Z]{2}\d{4}|SA1-[A-Za-z0-9_-]+)\b/u;
 const inventedAccess = /图景.{0,6}(?:没关严|敞开|开着)|偷看|偷读|窥探|白蹭|闯进/u;
 const utterance = /^(?:你说|你猜|你定|你来|你取|少打听|别打听|随便|随你|好的?|嗯+|哦+|哼+|哈+|呵+|嘿+|诶+|欸+|唉+|啊+|呀+|呃+|唔+|行|喂|就不|才不|偏不|再见|完了|算了|没(?:事|懂)|明白|知道|谢谢|不用|不了|不想|不说|不报|不给|哪里|为什么|什么|听见|我在|我得|我先|没意思|真(?:的|吗)|是吗|不是|叫我|向导|匿名|谁|秘密)(?:$|[。！?？]|.{0,2}$)/u;
+const lazyAck = /^(?:[0-9a-zA-Z]|666+|233+|886|ok|okay|yes|no|hi|hey|yo|lol|hmm+|uh+|em+|ha+)$/iu;
 const SOFT_TURN_WARN = 10;
 const HARD_TURN_LIMIT = 12;
 
@@ -103,7 +104,7 @@ export function turnPlan(state, history) {
         : delegate.test(last) ? 'delegate' : question.test(last) ? 'question' : 'normal';
     const replyToName = (state.stage === 'name' && state.nameAsked) || (history.at(-2)?.role === 'sentinel' && nameCue.test(history.at(-2).text));
     const bare = replyToName && kind === 'normal' && /^[\p{L}\p{N}·・_\-]{1,12}$/u.test(last.replace(/[。.]$/u,'')) ? safeLabel(last.replace(/[。.]$/u,'')) : null;
-    const recentName = explicitlyNamed(last) || (bare && !utterance.test(bare) ? bare : null);
+    const recentName = explicitlyNamed(last) || (bare && !utterance.test(bare) && !lazyAck.test(bare) ? bare : null);
     let offered = recentName || null;
     if (!offered && !['decline','name_refusal','no_alias','delegate','hostile','hostile_exit'].includes(kind)) {
         for (const {text} of earlier.slice().reverse()) {
@@ -147,7 +148,14 @@ export function turnPlan(state, history) {
             if (allowProgress && (kind==='delegate'||kind==='name_refusal'||kind==='decline'||kind==='no_alias'||kind==='leave'||state.nudges>=1||stalling)) allowed.push('set_alias');
         }
     }
-    if (state.stage==='farewell' && responds && allowProgress && !/别(?:这么叫|叫我这个)|不要这个(?:名字|代号|称呼)/u.test(last)) allowed.push('end');
+    if (state.stage==='farewell') {
+        const renaming = responds && Boolean(explicitlyNamed(last)) && offered !== state.identity?.name;
+        if (renaming) {
+            allowed.push('set_name');
+        } else if (responds && allowProgress && !/别(?:这么叫|叫我这个|叫我)|不要这个(?:名字|代号|称呼)/u.test(last)) {
+            allowed.push('end');
+        }
+    }
     return { kind, last, askedEarlier, offered, declineEver:inputs.some(m=>noName.test(m.text)), allowed, state, turnCount, signalLow, signalCritical:false, hostileExit:false, stalling };
 }
 
@@ -175,6 +183,7 @@ export function buildTurnPrompt(plan, persona = B147_PERSONA) {
         signalCritical && !hostileExit ? '精神连接已经撑到极限，本轮必须断开。无论对方还在问什么或挽留，先简短接住对方这句，再明确说明「信号」已经「衰减」到撑不住了；提醒对方记住哨兵B147，最后另起一条短句专门引出连接代号，程序会把真实连接码接在句末。' : '',
         signalLow ? '精神连接的信号已经明显变弱，大概只剩一两轮了。正常回应对方，同时轻轻提一句信号快撑不住了，为马上断开做铺垫。' : '',
         stalling ? '对方连续几轮一直在岔开话题或连环发问。先简短接住对方这句，再顺势把当前主线往前推一步，别一直原地打转。' : '',
+        !hostileExit && !signalCritical && state.stage==='farewell' && allowed.includes('set_name') && offered ? '对方想把称呼改成'+JSON.stringify(offered)+'。顺势认下这个新称呼（advance 选 set_name，label 填'+JSON.stringify(offered)+'），本轮先不告别。' : '',
         !hostileExit && !signalCritical && state.stage==='name' ? (state.nameAsked ? (state.nudges>=1 ? '你已经问过好几轮称呼了，别再反复讨名字。直接顺着这局聊过的具体细节、对方的说话脾气或雪花意象，现场替对方起一个独特、有趣、克制的专属代号。' : '你已经问过称呼。对方不肯给真名就邀请留代号，或直接顺着对话细节与对方脾气现场替对方取一个独特代号，别重复逼问。') : '还没问过称呼。对方没有主动给出、不在追问别的时，就主动问。') : '',
         kind==='snow_refusal' ? '上一轮求的是雪。这句拒绝的是送雪，不是拒绝继续对话。先坦然接住，精神连接已经传来雪花意象，他不是主动送你、也没欠你什么；自然说出你在对方精神图景里看见雪花、外面的麻烦顿时不算什么了。' : '',
         kind==='name_refusal' ? '你上一轮问的是名字，所以「不给」是在拒绝留名，不是在谈雪。先接住拒绝，然后二选一：轻问一次（可以只说你确实很想知道），或顺着刚才聊过的具体话定一个克制的代号。对方说只是路过，就可以叫路过的向导。不要把整句玩家输入照抄成真名。只选一种。' : '',

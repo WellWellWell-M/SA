@@ -261,3 +261,28 @@ test('Group 6: premature code-lead stripped in name stage; omitted end auto-prom
     const promoted = readModelTurn({ advance: 'hold', messages: ['信号开始衰减了', '我是哨兵B147', '下次联系用这个连接代号：'], label: '' }, fwPlan);
     assert.equal(promoted.advance, 'end');
 });
+
+test('Group 7: farewell rename syncs identity; lazy single-char acks (1/6/666/ok) are blocked from bare names', () => {
+    // Lazy acks are NOT treated as bare callsigns
+    const nameState = { ...freshTurnState(), stage: 'name', nameAsked: true };
+    for (const ack of ['1', '6', '666', '233', 'a', 'ok', 'no', 'hi']) {
+        const p = turnPlan(nameState, [b('怎么称呼你？'), op(ack)]);
+        assert.equal(p.offered, null, `expected lazy ack "${ack}" to be ignored`);
+        assert.ok(!p.allowed.includes('set_name'));
+    }
+
+    // Renaming during farewell unlocks set_name, blocks end on that turn, and updates identity
+    const fwState = { ...freshTurnState(), stage: 'farewell', identity: { name: '冷空气', source: 'nickname' } };
+    const renamePlan = turnPlan(fwState, [b('就叫你冷空气吧'), op('别叫我冷空气，叫我林昼')]);
+    assert.equal(renamePlan.offered, '林昼');
+    assert.deepEqual(renamePlan.allowed, ['hold', 'set_name']);
+    assert.match(buildTurnPrompt(renamePlan), /林昼/);
+    const renamed = readModelTurn({ advance: 'set_name', messages: ['好，改叫你林昼'], label: '林昼' }, renamePlan);
+    const updated = applyModelTurn(fwState, renamed);
+    assert.equal(updated.stage, 'farewell');
+    assert.deepEqual(updated.identity, { name: '林昼', source: 'player' });
+
+    // Refusing current alias without giving a new name blocks end
+    const rejectOnly = turnPlan(fwState, [b('就叫你冷空气吧'), op('别叫我冷空气')]);
+    assert.deepEqual(rejectOnly.allowed, ['hold']);
+});

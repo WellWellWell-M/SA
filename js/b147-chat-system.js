@@ -1,6 +1,6 @@
-import { createConnection } from './connection.mjs?v=b147-dialogue-v5.5.30';
-import { transcriptWindow } from './b147-voice.mjs?v=b147-dialogue-v5.5.30';
-import { freshTurnState, validTurnState, turnPlan, buildTurnPrompt, readModelTurn, applyModelTurn, isReplyRevision, replyRevisionNote, exportSessionMemory } from './b147-turn.mjs?v=b147-dialogue-v5.5.30';
+import { createConnection } from './connection.mjs?v=b147-dialogue-v5.5.31';
+import { transcriptWindow } from './b147-voice.mjs?v=b147-dialogue-v5.5.31';
+import { freshTurnState, validTurnState, turnPlan, buildTurnPrompt, readModelTurn, applyModelTurn, isReplyRevision, replyRevisionNote, exportSessionMemory } from './b147-turn.mjs?v=b147-dialogue-v5.5.31';
 const onPreviewPage=(location.pathname ?? '/model-preview/').split('/').includes('model-preview');
 
 // ==================== 配置 ====================
@@ -447,7 +447,7 @@ async function runModelTurn(returnFocus) {
 }
 
 async function handleSend() {
-    const val=elements.userInput.value.trim();
+    const val=[...elements.userInput.value.trim()].slice(0,50).join('').trim();
     if (!val || !state.userInputEnabled || state.isProcessing) return;
     const returnFocus=elements.form.contains(document.activeElement);
     disableUserInput();
