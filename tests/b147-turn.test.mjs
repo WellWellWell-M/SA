@@ -52,7 +52,7 @@ test('declining a true name offers a callsign, but does not permit an exit',()=>
 test('after naming, an unresolved question still blocks farewell',()=>{
  const state={...freshTurnState(),stage:'farewell',identity:{name:'回声',source:'nickname'}};
  const p=turnPlan(state,[b('比刚才清楚点。'),op('清楚什么')]);
- assert.deepEqual(p.allowed,['hold']);
+ assert.ok(!p.allowed.includes('end'));
  assert.equal(readModelTurn({advance:'end',messages:['回声，下次用这串。'],label:''},p),null);
 });
 
@@ -87,7 +87,7 @@ test('the same refusal routes by what B147 last asked for',()=>{
 test('an explicit desire to continue blocks farewell, even without a question mark',()=>{
  const state={...freshTurnState(),stage:'farewell',identity:{name:'回声',source:'nickname'}};
  for(const player of ['等等，我还有事要跟你说。','我还想聊。','先别挂。']) {
-  assert.deepEqual(turnPlan(state,[b('回声。'),op(player)]).allowed,['hold']);
+  assert.ok(!turnPlan(state,[b('回声。'),op(player)]).allowed.includes('end'));
  }
 });
 

@@ -155,7 +155,7 @@ test('Group 4: contextual refusal, repair (even with profanity), confusion, cont
     const fwState = { ...freshTurnState(), stage: 'farewell', identity: { name: '小满', source: 'player' } };
     for (const msg of ['刚才不是说没信号吗', '什么意思', '等等，我还想聊几句']) {
         const p = turnPlan(fwState, [b('小满，记住了。'), op(msg)]);
-        assert.deepEqual(p.allowed, ['hold'], `expected hold for: ${msg}`);
+        assert.ok(!p.allowed.includes('end'), `expected no end for: ${msg}`);
     }
 });
 
@@ -270,31 +270,26 @@ test('Group 7: farewell rename syncs identity; lazy single-char acks (1/6/666/ok
     const fwState = { ...freshTurnState(), stage: 'farewell', identity: { name: '冷空气', source: 'nickname' } };
     const renamePlan = turnPlan(fwState, [b('就叫你冷空气吧'), op('别叫我冷空气，叫我林昼')]);
     assert.equal(renamePlan.offered, '林昼');
-    assert.deepEqual(renamePlan.allowed, ['hold', 'set_name']);
+    assert.ok(renamePlan.allowed.includes('set_name') && renamePlan.allowed.includes('set_alias'));
     assert.match(buildTurnPrompt(renamePlan), /林昼/);
     const renamed = readModelTurn({ advance: 'set_name', messages: ['好，改叫你林昼'], label: '林昼' }, renamePlan);
     const updated = applyModelTurn(fwState, renamed);
     assert.equal(updated.stage, 'farewell');
     assert.deepEqual(updated.identity, { name: '林昼', source: 'player' });
 
-    // Refusing current alias (e.g. "不行" / "别叫我冷空气") blocks end and unlocks set_alias to pick a replacement or neutral 向导
-    const rejectOnly = turnPlan(fwState, [b('就叫你冷空气吧'), op('别叫我冷空气')]);
-    assert.deepEqual(rejectOnly.allowed, ['hold', 'set_alias']);
-    const shortReject = turnPlan(fwState, [b('那我暂时把你记成「冷空气」，可以吗？'), op('不行')]);
-    assert.deepEqual(shortReject.allowed, ['hold', 'set_alias']);
+    // AI-first farewell: always unlocks set_name & set_alias so the model judges alias rejection/renaming semantically without brittle regexes
     const midReject = turnPlan({ ...fwState, identity: { name: '北风', source: 'nickname' } }, [b('那我叫你北风，不介意的话，我就这么记下了'), op('北风这代号不行，听着像西北风')]);
-    assert.deepEqual(midReject.allowed, ['hold', 'set_alias']);
-    assert.equal(midReject.rejectingAlias, true);
-    assert.equal(shortReject.rejectingAlias, true);
-    assert.match(buildTurnPrompt(shortReject), /绝不告别/);
-    // Keeping the rejected alias is silently degraded to hold AND clears the rejected alias back to neutral 向导
-    const heldReject = readModelTurn({ advance: 'set_alias', messages: ['那还是叫冷空气吧'], label: '冷空气' }, shortReject);
-    assert.equal(heldReject.advance, 'hold');
-    assert.deepEqual(applyModelTurn(fwState, heldReject).identity, { name: '向导', source: 'anonymous' });
-    const pureHoldReject = readModelTurn({ advance: 'hold', messages: ['好，听你的，不这么叫', '那直接叫你向导，可以吗？'], label: '' }, shortReject);
-    assert.deepEqual(applyModelTurn(fwState, pureHoldReject).identity, { name: '向导', source: 'anonymous' });
-    const neutralReset = readModelTurn({ advance: 'set_alias', messages: ['好，听你的，那还是直接叫你向导吧'], label: '向导' }, shortReject);
+    assert.ok(midReject.allowed.includes('set_alias') && midReject.allowed.includes('set_name'));
+    assert.match(buildTurnPrompt(midReject), /绝不带着对方不喜欢的代号直接告别/);
+    // Re-emitting the exact same alias in farewell degrades to hold; switching to a new alias or neutral 向导 succeeds
+    const sameAlias = readModelTurn({ advance: 'set_alias', messages: ['那还是叫北风吧'], label: '北风' }, midReject);
+    assert.equal(sameAlias.advance, 'hold');
+    const neutralReset = readModelTurn({ advance: 'set_alias', messages: ['好，听你的，那还是直接叫你向导吧'], label: '向导' }, midReject);
     assert.deepEqual(neutralReset.identity, { name: '向导', source: 'anonymous' });
+    // Question in farewell blocks end and adds explicit hold-only prompt guard
+    const fwQuestion = turnPlan(fwState, [b('冷空气，记下了'), op('你接下来还要继续待在这里吗？')]);
+    assert.ok(!fwQuestion.allowed.includes('end'));
+    assert.match(buildTurnPrompt(fwQuestion), /暂不告别/);
 
     // Internal Chinese periods automatically split into separate bubbles so no bubble has a mid-period and bare ending
     const snowPlan = turnPlan(freshTurnState(), [b('有人吗？'), op('我在')]);

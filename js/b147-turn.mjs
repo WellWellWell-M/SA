@@ -69,7 +69,6 @@ const directDismiss = /(?:^|[，。！？!?,;；\s])(?:滚(?:蛋|粗|开)?|去�
 const hostile = /(?:^|[，。！？!?,;；\s])(?:滚(?:蛋|粗|开)?|闭嘴|去死|死开|别烦我|别来烦我|傻逼|傻B|煞笔|沙雕|智障|脑残|神经病|有病(?:吧|啊)?|草泥马|操你妈|妈的|他妈的|操你|去你妈|废物|垃圾)(?:$|[，。！？!?,;；\s]|.{0,4}$)/iu;
 const snowRefusal = /^(?:不(?=[。！!，,；;？?\s]|$)|不行|不给|不送|不要|不想给|不帮|不可能|拒绝|就不|才不|偏不|没有雪|没雪)/u;
 const noAlias = /(?:别|不要|不用)给我起(?:任何)?(?:名字|外号|代号)|不(?:要|留)(?:任何)?代号/u;
-const rejectAlias = /^(?:不(?=[。！!，,；;？?\s]|$)|不行|不可以|不要|不好|不好听|不喜欢|不想|不满意|拒绝|换一个|换个|重新取|重取|再想一个|别叫这个|别这么叫|不叫这个|不要这个)(?:[。！!，,；;？?吧啊呀呢\s]*|$)|别(?:这么叫|叫我这个|叫我|起这个)|不要这个(?:名字|代号|称呼)|换(?:一)?个(?:名字|代号|称呼)|不喜欢这个|(?:这(?:个)?(?:名字|代号|称呼)|代号|称呼).{0,4}(?:不行|不可以|不好|难听|太土|太怪|怪怪的|不喜欢|不要|不满意|不合适|不咋地|算了)/u;
 const nameCue = /怎么称呼|怎么叫你|叫你什么|叫什么名字|(?:留|取|报|给).{0,4}(?:代号|称呼)|你叫什么/u;
 const fakeCode = /\b(?:[A-Z]{2}\d{4}|SA1-[A-Za-z0-9_-]+)\b/u;
 const inventedAccess = /图景.{0,6}(?:没关严|敞开|开着)|偷看|偷读|窥探|白蹭|闯进/u;
@@ -163,21 +162,11 @@ export function turnPlan(state, history) {
             if (allowProgress && (kind==='delegate'||kind==='name_refusal'||kind==='decline'||kind==='no_alias'||kind==='leave'||state.nudges>=1||stalling)) allowed.push('set_alias');
         }
     }
-    let rejectingAlias = false;
-    if (state.stage==='farewell') {
-        const renaming = responds && Boolean(explicitlyNamed(last)) && offered !== state.identity?.name;
-        const wantsNeutral = /(?:就)?叫(?:我)?向导/u.test(last) && state.identity?.name !== '向导';
-        const namedReject = state.identity?.source === 'nickname' && state.identity.name && last.includes(state.identity.name) && /不行|不可以|不好|难听|太土|太怪|不喜欢|不要|不满意|换|别叫|算了/u.test(last);
-        rejectingAlias = responds && (rejectAlias.test(last) || namedReject || wantsNeutral || kind === 'no_alias' || kind === 'delegate' || /再(?:取|起|想|换)(?:一)?个/u.test(last));
-        if (renaming) {
-            allowed.push('set_name');
-        } else if (rejectingAlias) {
-            allowed.push('set_alias');
-        } else if (responds && allowProgress) {
-            allowed.push('end');
-        }
+    if (state.stage==='farewell' && responds) {
+        allowed.push('set_name', 'set_alias');
+        if (allowProgress) allowed.push('end');
     }
-    return { kind, last, askedEarlier, offered, declineEver:inputs.some(m=>noName.test(m.text)), allowed, state, turnCount, signalLow, signalCritical:false, hostileExit:false, stalling, rejectingAlias };
+    return { kind, last, askedEarlier, offered, declineEver:inputs.some(m=>noName.test(m.text)), allowed, state, turnCount, signalLow, signalCritical:false, hostileExit:false, stalling };
 }
 
 // ==================== 3. 分层提示词组装（Layered Injection） ====================
@@ -185,7 +174,7 @@ const STAGES = {
     snow:'还没开口要雪，也没有看到雪。当前目标：有合适接点时，礼貌请这位向导送自己一片雪花（保留「送」或「赠送」这个表达）。若被问「向导是什么」，先说清：能和哨兵接上精神连接、提供精神疏导的人，就叫向导。不能说自己已经看到雪花。',
     heal:'已经请对方送雪花，对方也回了。不论回什么（哪怕没答应给），你都在收到对方回话时直接从对方的精神图景里看见了雪花，借此完成了久违的精神疏导；先只自然说清「收到消息时已在你的精神图景里看见了雪花」并道谢，不要主动科普原理。只有当玩家追问「怎么看到的 / 为什么 / 真的假的」时，才进一步解释：哨兵能直接看到相连向导的精神图景，只要对方看到「雪花」两个字，精神图景就会自动建立相应意象。雪花意象随对方回话自然浮现，不是偷看、也不是对方主动送的。看到雪花那一拍，可以极轻地漏出半句带留白的走神（如「比我想象得还要安静……」），点到即止。【只留在心里的潜台词，绝不对向导说破】：有天赋的向导能在潜意识里补回语义层面的精神衰减——你虽然只要了一片雪花，但对方潜意识察觉到你真正想看的是一整片雪原（你阔别已久的故乡），你从中获得力量，崩塌的精神世界得以稳住并重建。因此你带着克制的真诚向对方道谢，并自然夸赞对方应该是一名很有天赋的向导。对方还在问别的，可以先只答当前问题。若自然也问了称呼，才算两个任务。',
     name:'雪花的事已说清。本轮目标是给这次连接留下一个称呼。问称呼的动机不要落在客套还人情或「下次继续找你」的功能性念头上（别说「帮了大忙」「受了人情」「以后找谁道谢」「下次继续找你」），也绝不能说「难得在这里遇到你这么……的向导」（对方是你在这里唯一接通的向导，没有别的向导可比）；而是出于你对这唯一回应你的人真实的好奇与好感——单纯想知道你的名字、想记住你是谁，不想只把你当成一个没有名字的「向导」。玩家若追问为什么能看见雪花，顺手补一句「看到雪花两字时精神图景就会自动建出来」即可。玩家说不想报真名就别逼，邀请留代号；玩家把选择交给你或不想自己起时，现场起一个简洁克制、真正像代号或昵称的称呼（通常 2 到 4 个字，喊出口顺口自然，不用句子或生硬词组），避开「初雪」「小雪」「雪花」这类偷懒套词。优先从这四个方向取材（只学质感，不要照抄示例）：1）对方的说话脾气或反差感（如冷空气）；2）对方这局亲口提过的具体词或小梗（如气泡水）；3）通讯与频段意象（如零号应答）；4）克制的轻幽默称呼（如匿名频段）。用礼貌商量或顺势记下的口吻说出来，不单方面宣布「这个代号属于你了」。本轮只确认或定下称呼，告别和连接代号留到下一轮。问答、解释、选择都由你写，不要重复问。',
-    farewell:'称呼已经认下，本轮可以告别。仍先回应对方说的；如果在追问或困惑，先答，不发码。只要允许告别（哪怕对方只回一个字或标点），说明不得不断开的原因时必须用到「信号」和「衰减」这两个标志词（比如信号衰减、信号开始衰减了）；整场对话你一直没提过自己重伤垂死，直到信号即将彻底丢失前，才忍不住隐晦地提醒一句对方今天救了一名哨兵；其余怎么说都由你自由发挥——顺带表达你记住了这个称呼、也希望对方记住哨兵B147，并在提到连接代号的那一句写占位符「XXXXXX」（不限在最后一条，给完代号后可再补一两句自然收尾）。'
+    farewell:'称呼已经认下，本轮可以告别。仍先回应对方说的；如果在追问或困惑，先答，不发码。若对方拒绝、嫌弃、吐槽或质疑你刚才提议的代号，先干脆答应不用那个代号，选 set_alias 换一个新代号或中性称呼「向导」（或选 hold 先征询），绝不带着对方不喜欢的代号直接告别；若对方临时改报自己的称呼，选 set_name 认下且本轮先不告别。只有在称呼已让对方接受且允许告别时（哪怕对方只回一个字或标点），说明不得不断开的原因时必须用到「信号」和「衰减」这两个标志词（比如信号衰减、信号开始衰减了）；整场对话你一直没提过自己重伤垂死，直到信号即将彻底丢失前，才忍不住隐晦地提醒一句对方今天救了一名哨兵；其余怎么说都由你自由发挥——顺带表达你记住了这个称呼、也希望对方记住哨兵B147，并在提到连接代号的那一句写占位符「XXXXXX」（不限在最后一条，给完代号后可再补一两句自然收尾）。'
 };
 
 export function buildTurnPrompt(plan, persona = B147_PERSONA) {
@@ -204,9 +193,7 @@ export function buildTurnPrompt(plan, persona = B147_PERSONA) {
         signalCritical && !hostileExit ? '精神连接已经撑到极限，本轮必须断开。先简短接住对方这句，再说明「信号」已经「衰减」到撑不住了；提醒对方记住哨兵B147并用占位符「XXXXXX」给出连接代号，给完可补一句自然收尾。' : '',
         signalLow ? '精神连接的信号似乎不太稳定，大概只剩最后一轮了。正常回应对方，同时轻轻提一句信号不太稳、快撑不住了，为下一轮断开做铺垫。' : '',
         stalling ? '对方连续几轮一直在岔开话题或连环发问。先简短接住对方这句，再顺势把当前主线往前推一步，别一直原地打转。' : '',
-        !hostileExit && !signalCritical && state.stage==='farewell' && allowed.includes('set_name') && offered ? '对方想把称呼改成'+JSON.stringify(offered)+'。顺势认下这个新称呼（advance 选 set_name，label 填'+JSON.stringify(offered)+'），本轮先不告别。' : '',
-        !hostileExit && !signalCritical && state.stage==='farewell' && plan.rejectingAlias ? '对方不接受刚才提议的称呼'+JSON.stringify(state.identity?.name ?? '')+'。称呼还没定下，本轮绝不告别、不发连接代号！先干脆答应不这么叫，再换一个克制的代号，或征询是否保留中性称呼「向导」或由对方自定（定下新称呼选 set_alias 填新 label；先征询选 hold）。' : '',
-        !hostileExit && !signalCritical && state.stage==='farewell' && !allowed.includes('end') && !allowed.includes('set_name') && !plan.rejectingAlias ? '本轮只回应对方的问题，暂不告别、不提信号衰减，也不要提及救了哨兵或连接代号。' : '',
+        !hostileExit && !signalCritical && state.stage==='farewell' && !allowed.includes('end') ? '本轮只回应对方的问题，暂不告别、不提信号衰减，也不要提及救了哨兵或连接代号。' : '',
         !hostileExit && !signalCritical && state.stage==='name' ? (state.nameAsked ? (state.nudges>=1 ? '你已经问过称呼了，别再反复追问真名，直接按上面的取名原则现场起一个代号商量着记下。' : '你已经问过称呼。对方不肯给真名就邀请留代号，或按上面的原则现场起一个代号商量着记下，别重复逼问。') : '还没问过称呼。对方没有主动给出、不在追问别的时，就主动问。') : '',
         kind==='snow_refusal' ? '上一轮求的是雪。这句拒绝的是送雪，不是拒绝继续对话。先坦然接住，只说在收到对方回话时就已经从对方的精神图景里看见了雪花并得到久违的精神疏导，向对方道谢；对方没追问就先不科普原理。' : '',
         kind==='name_refusal' ? '你上一轮问的是名字，所以「不给」是在拒绝留名，不是在谈雪。先接住拒绝，然后二选一：轻问一次（可以只说你确实很想知道），或顺着刚才聊过的具体话定一个克制的代号。对方说只是路过，就可以叫路过的向导。不要把整句玩家输入照抄成真名。只选一种。' : '',
@@ -331,7 +318,7 @@ export function readModelTurn(value,plan,report=()=>{}) {
     if(advance==='set_name'||advance==='set_alias') {
         const label = safeLabel(r.label);
         const neutralAlias = advance==='set_alias' && label==='向导';
-        const keptRejected = plan.state.stage==='farewell' && plan.rejectingAlias && label===plan.state.identity?.name;
+        const keptRejected = plan.state.stage==='farewell' && advance==='set_alias' && label===plan.state.identity?.name;
         const badLabel = !label || (utterance.test(label) && !neutralAlias) || lazyAck.test(label) || !text.includes(label) || keptRejected;
         const badSafety = plan.kind==='no_alias' ? label!=='向导' : /宝宝|亲爱的|主人|老婆|老公|蠢|傻|笨|废|妈的/u.test(label);
         if(badLabel || badSafety) {
@@ -339,10 +326,6 @@ export function readModelTurn(value,plan,report=()=>{}) {
         } else {
             identity = { name:label, source: advance==='set_name' ? 'player' : (plan.kind==='no_alias' || neutralAlias) ? 'anonymous' : 'nickname' };
         }
-    }
-    // 玩家拒绝提议代号且本轮仅先征询（hold）时，立刻把被拒旧代号清回中性「向导」，避免残留进连接码
-    if(plan.state.stage==='farewell' && plan.rejectingAlias && advance==='hold' && !identity) {
-        identity = { name:'向导', source:'anonymous' };
     }
 
     // 极简防幻觉静默降级（信任模型正向表达，仅拦明确的否定幻觉）
