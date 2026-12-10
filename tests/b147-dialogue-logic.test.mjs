@@ -282,6 +282,9 @@ test('Group 7: farewell rename syncs identity; lazy single-char acks (1/6/666/ok
     assert.deepEqual(rejectOnly.allowed, ['hold', 'set_alias']);
     const shortReject = turnPlan(fwState, [b('那我暂时把你记成「冷空气」，可以吗？'), op('不行')]);
     assert.deepEqual(shortReject.allowed, ['hold', 'set_alias']);
+    const midReject = turnPlan({ ...fwState, identity: { name: '北风', source: 'nickname' } }, [b('那我叫你北风，不介意的话，我就这么记下了'), op('北风这代号不行，听着像西北风')]);
+    assert.deepEqual(midReject.allowed, ['hold', 'set_alias']);
+    assert.equal(midReject.rejectingAlias, true);
     assert.equal(shortReject.rejectingAlias, true);
     assert.match(buildTurnPrompt(shortReject), /绝不告别/);
     // Keeping the rejected alias is silently degraded to hold AND clears the rejected alias back to neutral 向导

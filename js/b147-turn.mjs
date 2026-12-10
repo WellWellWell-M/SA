@@ -69,7 +69,7 @@ const directDismiss = /(?:^|[，。！？!?,;；\s])(?:滚(?:蛋|粗|开)?|去�
 const hostile = /(?:^|[，。！？!?,;；\s])(?:滚(?:蛋|粗|开)?|闭嘴|去死|死开|别烦我|别来烦我|傻逼|傻B|煞笔|沙雕|智障|脑残|神经病|有病(?:吧|啊)?|草泥马|操你妈|妈的|他妈的|操你|去你妈|废物|垃圾)(?:$|[，。！？!?,;；\s]|.{0,4}$)/iu;
 const snowRefusal = /^(?:不(?=[。！!，,；;？?\s]|$)|不行|不给|不送|不要|不想给|不帮|不可能|拒绝|就不|才不|偏不|没有雪|没雪)/u;
 const noAlias = /(?:别|不要|不用)给我起(?:任何)?(?:名字|外号|代号)|不(?:要|留)(?:任何)?代号/u;
-const rejectAlias = /^(?:不(?=[。！!，,；;？?\s]|$)|不行|不可以|不要|不好|不好听|不喜欢|不想|不满意|拒绝|换一个|换个|重新取|重取|再想一个|别叫这个|别这么叫|不叫这个|不要这个)(?:[。！!，,；;？?吧啊呀呢\s]*|$)|别(?:这么叫|叫我这个|叫我|起这个)|不要这个(?:名字|代号|称呼)|换(?:一)?个(?:名字|代号|称呼)|不喜欢这个/u;
+const rejectAlias = /^(?:不(?=[。！!，,；;？?\s]|$)|不行|不可以|不要|不好|不好听|不喜欢|不想|不满意|拒绝|换一个|换个|重新取|重取|再想一个|别叫这个|别这么叫|不叫这个|不要这个)(?:[。！!，,；;？?吧啊呀呢\s]*|$)|别(?:这么叫|叫我这个|叫我|起这个)|不要这个(?:名字|代号|称呼)|换(?:一)?个(?:名字|代号|称呼)|不喜欢这个|(?:这(?:个)?(?:名字|代号|称呼)|代号|称呼).{0,4}(?:不行|不可以|不好|难听|太土|太怪|怪怪的|不喜欢|不要|不满意|不合适|不咋地|算了)/u;
 const nameCue = /怎么称呼|怎么叫你|叫你什么|叫什么名字|(?:留|取|报|给).{0,4}(?:代号|称呼)|你叫什么/u;
 const fakeCode = /\b(?:[A-Z]{2}\d{4}|SA1-[A-Za-z0-9_-]+)\b/u;
 const inventedAccess = /图景.{0,6}(?:没关严|敞开|开着)|偷看|偷读|窥探|白蹭|闯进/u;
@@ -167,7 +167,8 @@ export function turnPlan(state, history) {
     if (state.stage==='farewell') {
         const renaming = responds && Boolean(explicitlyNamed(last)) && offered !== state.identity?.name;
         const wantsNeutral = /(?:就)?叫(?:我)?向导/u.test(last) && state.identity?.name !== '向导';
-        rejectingAlias = responds && (rejectAlias.test(last) || wantsNeutral || kind === 'no_alias' || kind === 'delegate' || /再(?:取|起|想|换)(?:一)?个/u.test(last));
+        const namedReject = state.identity?.source === 'nickname' && state.identity.name && last.includes(state.identity.name) && /不行|不可以|不好|难听|太土|太怪|不喜欢|不要|不满意|换|别叫|算了/u.test(last);
+        rejectingAlias = responds && (rejectAlias.test(last) || namedReject || wantsNeutral || kind === 'no_alias' || kind === 'delegate' || /再(?:取|起|想|换)(?:一)?个/u.test(last));
         if (renaming) {
             allowed.push('set_name');
         } else if (rejectingAlias) {
