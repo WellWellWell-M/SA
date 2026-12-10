@@ -53,12 +53,16 @@ const guide = /向导(?:是什么|是啥|是什么意思|是干嘛|是做什么|
 const question = /[?？]|(?:什么|怎么|为什么|为啥|哪(?:里|儿|边|个)|谁|几(?:时|点))|(?:吗|么)[。！!]?$|(?:你)?(?:再说|说说|再讲)|前后矛盾|矛盾|不对劲|(?:前面|刚才)不是说/u;
 const continues = /等等|别挂|先别(?:走|断|挂)|别(?:走|断开)|(?:我)?还想(?:聊|问|说|听)|我还有(?:话|事)|(?:我)?还没说完|再聊(?:一下|几句|会儿)?|聊下去/u;
 const leaving = /(?:^|[。！，,；])(?:我)?(?:得|该|要|先)走了|下次再(?:聊|见)|先(?:挂|断)了|再见|别聊了/u;
-const snowRefusal = /^(?:不(?=[。！!，,；;？?\s]|$)|不给|不送|不要|不想给|没有雪|没雪)/u;
+const directDismiss = /(?:^|[，。！？!?,;；\s])(?:滚(?:蛋|粗|开)?|去死|死开|闭嘴|别烦我|别来烦我)(?:$|[，。！？!?,;；\s])/u;
+const hostile = /(?:^|[，。！？!?,;；\s])(?:滚(?:蛋|粗|开)?|闭嘴|去死|死开|别烦我|别来烦我|傻逼|傻B|煞笔|沙雕|智障|脑残|神经病|有病(?:吧|啊)?|草泥马|操你妈|妈的|他妈的|操你|去你妈|废物|垃圾)(?:$|[，。！？!?,;；\s]|.{0,4}$)/iu;
+const snowRefusal = /^(?:不(?=[。！!，,；;？?\s]|$)|不行|不给|不送|不要|不想给|不帮|不可能|拒绝|就不|才不|偏不|没有雪|没雪)/u;
 const noAlias = /(?:别|不要|不用)给我起(?:任何)?(?:名字|外号|代号)|不(?:要|留)(?:任何)?代号/u;
 const nameCue = /怎么称呼|怎么叫你|叫你什么|叫什么名字|(?:留|取|报|给).{0,4}(?:代号|称呼)|你叫什么/u;
 const fakeCode = /\b(?:[A-Z]{2}\d{4}|SA1-[A-Za-z0-9_-]+)\b/u;
 const inventedAccess = /图景.{0,6}(?:没关严|敞开|开着)|偷看|偷读|窥探|白蹭|闯进/u;
 const utterance = /^(?:你说|你猜|你定|你来|你取|少打听|别打听|随便|随你|好的?|嗯+|哦+|哼+|哈+|呵+|嘿+|诶+|欸+|唉+|啊+|呀+|呃+|唔+|行|喂|就不|才不|偏不|再见|完了|算了|没(?:事|懂)|明白|知道|谢谢|不用|不了|不想|不说|不报|不给|哪里|为什么|什么|听见|我在|我得|我先|没意思|真(?:的|吗)|是吗|不是|叫我|向导|匿名|谁|秘密)(?:$|[。！?？]|.{0,2}$)/u;
+const SOFT_TURN_WARN = 10;
+const HARD_TURN_LIMIT = 12;
 
 function safeLabel(value) {
     const s = typeof value === 'string' ? value.trim().replace(/^[「『“"]+|[」』”"]+$/gu,'') : '';
@@ -85,10 +89,15 @@ export function turnPlan(state, history) {
     const last = history.at(-1)?.text.trim() ?? '';
     const inputs = history.filter(m => m.role === 'operator');
     const earlier = inputs.slice(0,-1);
+    const turnCount = inputs.length;
     const askedEarlier = earlier.slice().reverse().find(m=>question.test(m.text))?.text ?? '';
+    const isRepair = repair.test(last);
+    const isHostile = !isRepair && hostile.test(last);
+    const hostileCount = inputs.filter(m => !repair.test(m.text) && hostile.test(m.text)).length;
+    const hostileExit = isHostile && (directDismiss.test(last) || hostileCount >= 2);
     const namingRefusal = state.stage==='name' && state.nameAsked && softNameRefusal.test(last);
     const refusingSnow = state.stage==='heal' && snowRefusal.test(last);
-    const kind = repair.test(last) ? 'repair' : confused.test(last) ? 'confused'
+    const kind = isRepair ? 'repair' : isHostile ? (hostileExit ? 'hostile_exit' : 'hostile') : confused.test(last) ? 'confused'
         : guide.test(last) ? 'guide' : continues.test(last) ? 'continue_talking' : leaving.test(last) ? 'leave'
         : noAlias.test(last) ? 'no_alias' : namingRefusal ? 'name_refusal' : refusingSnow ? 'snow_refusal' : noName.test(last) ? 'decline'
         : delegate.test(last) ? 'delegate' : question.test(last) ? 'question' : 'normal';
@@ -96,31 +105,50 @@ export function turnPlan(state, history) {
     const bare = replyToName && kind === 'normal' && /^[\p{L}\p{N}·・_\-]{1,12}$/u.test(last.replace(/[。.]$/u,'')) ? safeLabel(last.replace(/[。.]$/u,'')) : null;
     const recentName = explicitlyNamed(last) || (bare && !utterance.test(bare) ? bare : null);
     let offered = recentName || null;
-    if (!offered && !['decline','name_refusal','no_alias','delegate'].includes(kind)) {
+    if (!offered && !['decline','name_refusal','no_alias','delegate','hostile','hostile_exit'].includes(kind)) {
         for (const {text} of earlier.slice().reverse()) {
             if (noName.test(text) || noAlias.test(text) || delegate.test(text)) break;
             const label = explicitlyNamed(text);
             if (label) { offered=label; break; }
         }
     }
+    const signalCritical = turnCount >= HARD_TURN_LIMIT;
+    const signalLow = !signalCritical && turnCount >= SOFT_TURN_WARN;
+    const recentOfftopic = inputs.slice(-3).filter(m => question.test(m.text) || continues.test(m.text) || confused.test(m.text)).length;
+    const stalling = !signalCritical && recentOfftopic >= 3 && kind !== 'repair' && kind !== 'confused' && !isHostile;
+
+    if (hostileExit || signalCritical) {
+        return { kind, last, askedEarlier, offered, declineEver:inputs.some(m=>noName.test(m.text)), allowed:['end'], state, turnCount, signalLow:false, signalCritical, hostileExit, stalling:false };
+    }
+    if (kind === 'hostile') {
+        return { kind, last, askedEarlier, offered, declineEver:inputs.some(m=>noName.test(m.text)), allowed:['hold'], state, turnCount, signalLow, signalCritical:false, hostileExit:false, stalling:false };
+    }
+
     const allowed=['hold'];
     const activeQuestion=['guide','question','confused','repair','continue_talking'].includes(kind);
+    const allowProgress = !activeQuestion || stalling;
     const responds = kind !== 'repair' && kind !== 'confused';
     if (state.stage==='snow' && responds && kind!=='leave') allowed.push('ask_snow');
     if (state.stage==='heal' && kind!=='repair') {
         allowed.push('heal');
-        if (responds && !activeQuestion && !offered && kind!=='leave' && kind!=='decline') allowed.push('heal_ask');
+        if (responds && allowProgress && !offered && kind!=='leave' && kind!=='decline') allowed.push('heal_ask');
     }
     if (state.stage==='name') {
-        if (responds && offered) allowed.push('set_name');
+        if (responds && offered) {
+            allowed.push('set_name');
+            if (bare && !explicitlyNamed(last)) {
+                if (state.nudges<2) allowed.push('nudge');
+                if (state.nudges>=1) allowed.push('set_alias');
+            }
+        }
         if (responds && !offered) {
-            if (!state.nameAsked && !activeQuestion && !['decline','name_refusal','no_alias','delegate'].includes(kind)) allowed.push('ask_name');
-            if (!activeQuestion && (state.nameAsked || kind==='decline' || kind==='name_refusal') && state.nudges<2 && kind!=='leave' && kind!=='no_alias') allowed.push('nudge');
-            if (!activeQuestion && (kind==='delegate'||kind==='name_refusal'||kind==='decline'||kind==='no_alias'||kind==='leave'||state.nudges>=1)) allowed.push('set_alias');
+            if (!state.nameAsked && allowProgress && !['decline','name_refusal','no_alias','delegate'].includes(kind)) allowed.push('ask_name');
+            if (allowProgress && (state.nameAsked || kind==='decline' || kind==='name_refusal') && state.nudges<2 && kind!=='leave' && kind!=='no_alias') allowed.push('nudge');
+            if (allowProgress && (kind==='delegate'||kind==='name_refusal'||kind==='decline'||kind==='no_alias'||kind==='leave'||state.nudges>=1||stalling)) allowed.push('set_alias');
         }
     }
-    if (state.stage==='farewell' && responds && !activeQuestion && !/别(?:这么叫|叫我这个)|不要这个(?:名字|代号|称呼)/u.test(last)) allowed.push('end');
-    return { kind, last, askedEarlier, offered, declineEver:inputs.some(m=>noName.test(m.text)), allowed, state };
+    if (state.stage==='farewell' && responds && allowProgress && !/别(?:这么叫|叫我这个)|不要这个(?:名字|代号|称呼)/u.test(last)) allowed.push('end');
+    return { kind, last, askedEarlier, offered, declineEver:inputs.some(m=>noName.test(m.text)), allowed, state, turnCount, signalLow, signalCritical:false, hostileExit:false, stalling };
 }
 
 // ==================== 3. 分层提示词组装（Layered Injection） ====================
@@ -132,7 +160,7 @@ const STAGES = {
 };
 
 export function buildTurnPrompt(plan, persona = B147_PERSONA) {
-    const {state,kind,allowed,offered,askedEarlier}=plan;
+    const {state,kind,allowed,offered,askedEarlier,signalLow,signalCritical,hostileExit,stalling}=plan;
     return [renderPersonaPrompt(persona), '当前任务：'+STAGES[state.stage],
         '推进项：hold 只答不推进；ask_snow 实际开口请对方送雪；heal 实际说清看见雪花后的感受及雪来自精神图景；heal_ask 同时解释并问称呼；ask_name 第一次问；nudge 追问一次或邀请代号；set_name 当面认下对方给的称呼；set_alias 当面给代号；end 实际告别并引出码。',
         '本轮可用推进项：'+allowed.join('、')+'。只记录这次实际说出口的。set_name 或 set_alias 时 label 填称呼本身，messages 里也要真的喊出来；其余 label 留空。',
@@ -141,8 +169,13 @@ export function buildTurnPrompt(plan, persona = B147_PERSONA) {
         state.identity ? '已确认称呼：'+JSON.stringify(state.identity.name) : '',
         kind==='repair' && askedEarlier ? '对方指出你漏答。先补上一句没答的问题：'+JSON.stringify(askedEarlier.slice(0,180)) : '',
         kind==='confused' ? '对方没跟上。先说清楚一句，别继续塞别的话题。' : '',
-        kind==='continue_talking' ? '对方明确还想说话。接住这句，不告别、不发码。' : '',
-        state.stage==='name' ? (state.nameAsked ? (state.nudges>=1 ? '你已经问过好几轮称呼了，别再反复讨名字。直接顺着这局聊过的具体细节、对方的说话脾气或雪花意象，现场替对方起一个独特、有趣、克制的专属代号。' : '你已经问过称呼。对方不肯给真名就邀请留代号，或直接顺着对话细节与对方脾气现场替对方取一个独特代号，别重复逼问。') : '还没问过称呼。对方没有主动给出、不在追问别的时，就主动问。') : '',
+        kind==='continue_talking' && !signalCritical ? '对方明确还想说话。接住这句，不告别、不发码。' : '',
+        kind==='hostile' ? '对方语气很冲或带骂人。保持冷静、不卑不亢，不对骂、不说教、也不讨好；简短接住对方不想聊的情绪、给个台阶，本轮不推主线。' : '',
+        hostileExit ? '对方连续骂人或明确赶人。保持体面、不争辩、不说教，顺势说明「信号」开始「衰减」得先断开了；简短提醒自己是哨兵B147，最后另起一条短句专门引出连接代号（留给对方以后真想聊再找你），程序会把真实连接码接在最后一条句末。' : '',
+        signalCritical && !hostileExit ? '精神连接已经撑到极限，本轮必须断开。无论对方还在问什么或挽留，先简短接住对方这句，再明确说明「信号」已经「衰减」到撑不住了；提醒对方记住哨兵B147，最后另起一条短句专门引出连接代号，程序会把真实连接码接在句末。' : '',
+        signalLow ? '精神连接的信号已经明显变弱，大概只剩一两轮了。正常回应对方，同时轻轻提一句信号快撑不住了，为马上断开做铺垫。' : '',
+        stalling ? '对方连续几轮一直在岔开话题或连环发问。先简短接住对方这句，再顺势把当前主线往前推一步，别一直原地打转。' : '',
+        !hostileExit && !signalCritical && state.stage==='name' ? (state.nameAsked ? (state.nudges>=1 ? '你已经问过好几轮称呼了，别再反复讨名字。直接顺着这局聊过的具体细节、对方的说话脾气或雪花意象，现场替对方起一个独特、有趣、克制的专属代号。' : '你已经问过称呼。对方不肯给真名就邀请留代号，或直接顺着对话细节与对方脾气现场替对方取一个独特代号，别重复逼问。') : '还没问过称呼。对方没有主动给出、不在追问别的时，就主动问。') : '',
         kind==='snow_refusal' ? '上一轮求的是雪。这句拒绝的是送雪，不是拒绝继续对话。先坦然接住，精神连接已经传来雪花意象，他不是主动送你、也没欠你什么；自然说出你在对方精神图景里看见雪花、外面的麻烦顿时不算什么了。' : '',
         kind==='name_refusal' ? '你上一轮问的是名字，所以「不给」是在拒绝留名，不是在谈雪。先接住拒绝，然后二选一：轻问一次（可以只说你确实很想知道），或顺着刚才聊过的具体话定一个克制的代号。对方说只是路过，就可以叫路过的向导。不要把整句玩家输入照抄成真名。只选一种。' : '',
         kind==='no_alias' ? '不要起私人代号。如果定下来，使用中性称呼「向导」。' : ''
@@ -317,16 +350,17 @@ export function applyModelTurn(state, reply) {
     if(reply.advance==='ask_name'||reply.advance==='heal_ask') next.nameAsked=true;
     if(reply.advance==='nudge') {next.nameAsked=true;next.nudges=Math.min(2,next.nudges+1);}
     if(reply.identity) {next.stage='farewell';next.identity=reply.identity;}
+    if(reply.advance==='end' && !next.identity) {next.stage='farewell';next.identity={name:'向导',source:'anonymous'};}
     return next;
 }
 
 // ==================== 5. 初见记忆导出（供连接码服务端存储与游戏端恢复上下文） ====================
-export function exportSessionMemory(state, history = [], maxMessages = 20) {
-    const cleaned = history
+export function exportSessionMemory(state, history = [], maxMessages = 36) {
+    const allValid = history
         .filter(m => m && (m.role === 'operator' || m.role === 'sentinel') && typeof m.text === 'string' && m.text.trim())
-        .map(({ role, text }) => ({ role, text: text.trim().slice(0, 160) }))
-        .slice(-maxMessages);
-    const playerInputs = cleaned.filter(m => m.role === 'operator').map(m => m.text);
+        .map(({ role, text }) => ({ role, text: text.trim().slice(0, 160) }));
+    const cleaned = allValid.slice(-maxMessages);
+    const playerInputs = allValid.filter(m => m.role === 'operator').map(m => m.text);
     const facts = {
         askedGuide: playerInputs.some(t => guide.test(t)),
         refusedSnow: playerInputs.some(t => snowRefusal.test(t)),
