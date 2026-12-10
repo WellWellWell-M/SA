@@ -1,6 +1,6 @@
-import { createConnection } from './connection.mjs?v=b147-dialogue-v5.5.32';
-import { transcriptWindow } from './b147-voice.mjs?v=b147-dialogue-v5.5.32';
-import { freshTurnState, validTurnState, turnPlan, buildTurnPrompt, readModelTurn, applyModelTurn, isReplyRevision, replyRevisionNote, exportSessionMemory } from './b147-turn.mjs?v=b147-dialogue-v5.5.32';
+import { createConnection } from './connection.mjs?v=b147-dialogue-v5.5.33';
+import { transcriptWindow } from './b147-voice.mjs?v=b147-dialogue-v5.5.33';
+import { freshTurnState, validTurnState, turnPlan, buildTurnPrompt, readModelTurn, applyModelTurn, isReplyRevision, replyRevisionNote, exportSessionMemory } from './b147-turn.mjs?v=b147-dialogue-v5.5.33';
 const onPreviewPage=(location.pathname ?? '/model-preview/').split('/').includes('model-preview');
 
 // ==================== 配置 ====================
@@ -126,7 +126,7 @@ const loadingIndicator = {
             </div>
             <div class="message-bubble loading-bubble">
                 <p class="text-[var(--accent)] text-sm mono loading-text">
-                    ${this.frames[0]} 正在捕获B147回传信号...
+                    ${this.frames[0]} 正在捕获哨兵回传信号...
                 </p>
             </div>
         `;
@@ -138,10 +138,9 @@ const loadingIndicator = {
         // 动画循环
         this.frameIndex = 0;
         const messages = [
-            '正在捕获B147回传信号...',
+            '正在捕获哨兵回传信号...',
             '精神链路存在衰减，正在解析频段...',
-            '同步哨兵—向导意识波段...',
-            '等待B147信号回传...'
+            '同步哨兵—向导意识波段...'
         ];
         let msgIndex = 0;
 
