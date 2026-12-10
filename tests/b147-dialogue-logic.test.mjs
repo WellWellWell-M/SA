@@ -284,8 +284,12 @@ test('Group 7: farewell rename syncs identity; lazy single-char acks (1/6/666/ok
     assert.deepEqual(shortReject.allowed, ['hold', 'set_alias']);
     assert.equal(shortReject.rejectingAlias, true);
     assert.match(buildTurnPrompt(shortReject), /绝不告别/);
-    // Keeping the rejected alias is silently degraded to hold; settling on neutral 向导 or a new alias succeeds
-    assert.equal(readModelTurn({ advance: 'set_alias', messages: ['那还是叫冷空气吧'], label: '冷空气' }, shortReject).advance, 'hold');
+    // Keeping the rejected alias is silently degraded to hold AND clears the rejected alias back to neutral 向导
+    const heldReject = readModelTurn({ advance: 'set_alias', messages: ['那还是叫冷空气吧'], label: '冷空气' }, shortReject);
+    assert.equal(heldReject.advance, 'hold');
+    assert.deepEqual(applyModelTurn(fwState, heldReject).identity, { name: '向导', source: 'anonymous' });
+    const pureHoldReject = readModelTurn({ advance: 'hold', messages: ['好，听你的，不这么叫', '那直接叫你向导，可以吗？'], label: '' }, shortReject);
+    assert.deepEqual(applyModelTurn(fwState, pureHoldReject).identity, { name: '向导', source: 'anonymous' });
     const neutralReset = readModelTurn({ advance: 'set_alias', messages: ['好，听你的，那还是直接叫你向导吧'], label: '向导' }, shortReject);
     assert.deepEqual(neutralReset.identity, { name: '向导', source: 'anonymous' });
 
