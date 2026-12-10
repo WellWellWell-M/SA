@@ -285,4 +285,9 @@ test('Group 7: farewell rename syncs identity; lazy single-char acks (1/6/666/ok
     // Refusing current alias without giving a new name blocks end
     const rejectOnly = turnPlan(fwState, [b('就叫你冷空气吧'), op('别叫我冷空气')]);
     assert.deepEqual(rejectOnly.allowed, ['hold']);
+
+    // Internal Chinese periods automatically split into separate bubbles so no bubble has a mid-period and bare ending
+    const snowPlan = turnPlan(freshTurnState(), [b('有人吗？'), op('我在')]);
+    const splitRes = readModelTurn({ advance: 'ask_snow', messages: ['送我一片雪花吧。没别的意思，就是突然有点想看雪了'], label: '' }, snowPlan);
+    assert.deepEqual(splitRes.messages, ['送我一片雪花吧', '没别的意思，就是突然有点想看雪了']);
 });

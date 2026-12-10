@@ -269,13 +269,15 @@ function cleanDialogueLines(rawMessages) {
             .replace(/([。！？…])\.$/u, '$1')
             .trim();
         if (!normalized) continue;
-        for (const rawLine of splitLongLine(normalized)) {
-            const line = rawLine.replace(/[，、；。]+$/u, '').trim();
-            const key = line.replace(/[。，！？,.!?\s]/gu, '');
-            if (!line || !key || seen.has(key)) continue;
-            seen.add(key);
-            out.push(line);
-            if (out.length >= MAX_BUBBLES) return out;
+        for (const byPeriod of normalized.split(/。+/u).map(s => s.trim()).filter(Boolean)) {
+            for (const rawLine of splitLongLine(byPeriod)) {
+                const line = rawLine.replace(/[，、；。]+$/u, '').trim();
+                const key = line.replace(/[。，！？,.!?\s]/gu, '');
+                if (!line || !key || seen.has(key)) continue;
+                seen.add(key);
+                out.push(line);
+                if (out.length >= MAX_BUBBLES) return out;
+            }
         }
     }
     return out;
