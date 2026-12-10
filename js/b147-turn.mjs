@@ -326,7 +326,7 @@ export function readModelTurn(value,plan,report=()=>{}) {
         advance = 'hold';
     }
     if((advance==='heal'||advance==='heal_ask') &&
-       (!/雪/u.test(text) || /(?:没(?:有)?|未|不曾)(?:能|直接|再)?(?:看见|看到|瞥见|望见|瞧见|见到).{0,7}雪/u.test(text))) {
+       ((!/雪/u.test(text) && !/精神疏导/u.test(text) && !/精神图景.{0,8}(?:看见|看到)了/u.test(text)) || /(?:没(?:有)?|未|不曾)(?:能|直接|再)?(?:看见|看到|瞥见|望见|瞧见|见到).{0,7}(?:雪|图景)/u.test(text))) {
         advance = 'hold';
     }
 
