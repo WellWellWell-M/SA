@@ -168,3 +168,19 @@ test('parenthetical stage directions are stripped cleanly instead of triggering 
  assert.equal(res.advance,'hold');
  assert.deepEqual(res.messages,['我哪敢没感情，只是信号快撑不住了']);
 });
+
+test('numeric/alphanumeric bare callsigns like 148 register in name stage while interjections like 哼哼 do not',()=>{
+ const st={...freshTurnState(),stage:'name',nameAsked:true};
+ const p148=turnPlan(st,[b('那你呢？总不能一直让我对着空白屏幕说话吧'),op('148')]);
+ assert.equal(p148.offered,'148');
+ assert.ok(p148.allowed.includes('set_name'));
+ const res148=readModelTurn({advance:'set_name',messages:['148？行，那以后就叫你148了'],label:'148'},p148);
+ assert.equal(res148.identity.name,'148');
+ assert.equal(applyModelTurn(st,res148).stage,'farewell');
+
+ for (const interjection of ['哼哼','诶','哈哈','完了']) {
+  const p=turnPlan(st,[b('怎么称呼你？'),op(interjection)]);
+  assert.equal(p.offered,null,interjection);
+  assert.ok(!p.allowed.includes('set_name'),interjection);
+ }
+});

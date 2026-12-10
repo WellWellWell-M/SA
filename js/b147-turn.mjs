@@ -58,7 +58,7 @@ const noAlias = /(?:别|不要|不用)给我起(?:任何)?(?:名字|外号|代�
 const nameCue = /怎么称呼|怎么叫你|叫你什么|叫什么名字|(?:留|取|报|给).{0,4}(?:代号|称呼)|你叫什么/u;
 const fakeCode = /\b(?:[A-Z]{2}\d{4}|SA1-[A-Za-z0-9_-]+)\b/u;
 const inventedAccess = /图景.{0,6}(?:没关严|敞开|开着)|偷看|偷读|窥探|白蹭|闯进/u;
-const utterance = /^(?:你说|你猜|你定|你来|你取|少打听|别打听|随便|随你|好的?|嗯|哦|行|喂|就不|才不|偏不|再见|没(?:事|懂)|明白|知道|谢谢|不用|不了|不想|不说|不报|不给|哪里|为什么|什么|听见|我在|我得|我先|没意思|真(?:的|吗)|是吗|不是|叫我|向导|匿名|谁|秘密)(?:$|[。！?？]|.{0,2}$)/u;
+const utterance = /^(?:你说|你猜|你定|你来|你取|少打听|别打听|随便|随你|好的?|嗯+|哦+|哼+|哈+|呵+|嘿+|诶+|欸+|唉+|啊+|呀+|呃+|唔+|行|喂|就不|才不|偏不|再见|完了|算了|没(?:事|懂)|明白|知道|谢谢|不用|不了|不想|不说|不报|不给|哪里|为什么|什么|听见|我在|我得|我先|没意思|真(?:的|吗)|是吗|不是|叫我|向导|匿名|谁|秘密)(?:$|[。！?？]|.{0,2}$)/u;
 
 function safeLabel(value) {
     const s = typeof value === 'string' ? value.trim().replace(/^[「『“"]+|[」』”"]+$/gu,'') : '';
@@ -92,8 +92,8 @@ export function turnPlan(state, history) {
         : guide.test(last) ? 'guide' : continues.test(last) ? 'continue_talking' : leaving.test(last) ? 'leave'
         : noAlias.test(last) ? 'no_alias' : namingRefusal ? 'name_refusal' : refusingSnow ? 'snow_refusal' : noName.test(last) ? 'decline'
         : delegate.test(last) ? 'delegate' : question.test(last) ? 'question' : 'normal';
-    const replyToName = history.at(-2)?.role === 'sentinel' && nameCue.test(history.at(-2).text);
-    const bare = replyToName && kind === 'normal' && /^[\p{Script=Han}]{1,4}$/u.test(last.replace(/[。.]$/u,'')) ? safeLabel(last.replace(/[。.]$/u,'')) : null;
+    const replyToName = (state.stage === 'name' && state.nameAsked) || (history.at(-2)?.role === 'sentinel' && nameCue.test(history.at(-2).text));
+    const bare = replyToName && kind === 'normal' && /^[\p{L}\p{N}·・_\-]{1,12}$/u.test(last.replace(/[。.]$/u,'')) ? safeLabel(last.replace(/[。.]$/u,'')) : null;
     const recentName = explicitlyNamed(last) || (bare && !utterance.test(bare) ? bare : null);
     let offered = recentName || null;
     if (!offered && !['decline','name_refusal','no_alias','delegate'].includes(kind)) {

@@ -1,6 +1,6 @@
-import { createConnection } from './connection.mjs?v=b147-dialogue-v5.5.28';
-import { transcriptWindow } from './b147-voice.mjs?v=b147-dialogue-v5.5.28';
-import { freshTurnState, validTurnState, turnPlan, buildTurnPrompt, readModelTurn, applyModelTurn, isReplyRevision, replyRevisionNote, exportSessionMemory } from './b147-turn.mjs?v=b147-dialogue-v5.5.28';
+import { createConnection } from './connection.mjs?v=b147-dialogue-v5.5.29';
+import { transcriptWindow } from './b147-voice.mjs?v=b147-dialogue-v5.5.29';
+import { freshTurnState, validTurnState, turnPlan, buildTurnPrompt, readModelTurn, applyModelTurn, isReplyRevision, replyRevisionNote, exportSessionMemory } from './b147-turn.mjs?v=b147-dialogue-v5.5.29';
 const onPreviewPage=(location.pathname ?? '/model-preview/').split('/').includes('model-preview');
 
 // ==================== 配置 ====================
@@ -341,7 +341,7 @@ async function fetchModelTurn(plan, history) {
     if (!local && (endpoint.protocol !== 'https:' || endpoint.username || endpoint.password)) throw new Error('unavailable');
     // A short transcript stays under the Worker body limit and keeps the latest player turn verbatim.
     // Preserve an older unresolved question if it would otherwise be lost.
-    const recent = transcriptWindow(history, 6, 3);
+    const recent = transcriptWindow(history, 36, 15);
     if (plan.kind === 'repair' && plan.askedEarlier && !recent.some(m => m.role === 'operator' && m.text === plan.askedEarlier)) {
         recent.splice(0, 1, {role:'operator',text:plan.askedEarlier});
     }
