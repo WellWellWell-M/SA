@@ -1,6 +1,6 @@
-import { createConnection } from './connection.mjs?v=b147-dialogue-v5.5.51';
-import { transcriptWindow } from './b147-voice.mjs?v=b147-dialogue-v5.5.51';
-import { freshTurnState, validTurnState, turnPlan, buildTurnPrompt, readModelTurn, applyModelTurn, isReplyRevision, replyRevisionNote, exportSessionMemory, applyConnectionCode } from './b147-turn.mjs?v=b147-dialogue-v5.5.51';
+import { createConnection } from './connection.mjs?v=b147-dialogue-v5.5.52';
+import { transcriptWindow } from './b147-voice.mjs?v=b147-dialogue-v5.5.52';
+import { freshTurnState, validTurnState, turnPlan, buildTurnPrompt, readModelTurn, applyModelTurn, isReplyRevision, replyRevisionNote, exportSessionMemory, applyConnectionCode } from './b147-turn.mjs?v=b147-dialogue-v5.5.52';
 const onPreviewPage=(location.pathname ?? '/model-preview/').split('/').includes('model-preview');
 
 // ==================== 配置 ====================
@@ -209,7 +209,7 @@ function turnPurities(prevStage, reply, plan, count) {
         return Array.from({ length: n }, (_, i) => ({
             purity: Math.max(34, 48 - i * 4),
             surgeFrom: null,
-            decay: true
+            decay: false
         }));
     }
     const base = Math.max(76, 94 - Math.max(0, (plan.turnCount || 3) - 3) * 3);
@@ -434,6 +434,7 @@ async function fetchModelTurn(plan, history) {
         });
         const body=await response.json().catch(()=>null);
         if (!response.ok) {
+            console.warn('[B147] reply error:', response.status, body);
             if (response.status===502 && body?.error==='invalid_dialogue') return {reason:body.reason};
             throw new Error(response.status===429 ? body?.error==='rate_limited'?'rate':'budget' : 'unavailable');
         }
