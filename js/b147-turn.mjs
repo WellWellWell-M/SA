@@ -89,10 +89,37 @@ function splitLongLine(line, limit = MAX_BUBBLE_CHARS) {
     return chunks.length ? chunks : [line];
 }
 
-// Format only after validation. Never cut off the bubble containing the code.
-export function displayBubbles(messages) {
-    const split=messages.flatMap(line=>splitLongLine(line));
-    return split.length<=MAX_BUBBLES ? split : messages;
+// Keep the wire messages intact. Reapply the original 7a5c692 terminal
+// formatting only to model dialogue, never player text or the four opening lines.
+export function displayBubbles(rawMessages) {
+    const seen = new Set();
+    const out = [];
+    for (const item of rawMessages) {
+        if (typeof item !== 'string') continue;
+        const normalized = item
+            .replace(/[\r\n]+/gu, ' ')
+            .replace(/[（(][^）)]{0,24}[）)]/gu, '')
+            .trim()
+            .replace(/^(?:B147|哨兵|玩家|向导)[：:]\s*/u, '')
+            .replace(/([。！？…])\.$/u, '$1')
+            .trim();
+        if (!normalized) continue;
+        for (const byPeriod of normalized.split(/。+/u).map(s => s.trim()).filter(Boolean)) {
+            for (const rawLine of splitLongLine(byPeriod)) {
+                const line = rawLine.trim().replace(/[，、；。,;]+$/u, '').trim();
+                const key = line.replace(/[。，！？,.!?\s]/gu, '');
+                if (!line || !key || seen.has(key)) continue;
+                seen.add(key);
+                out.push(line);
+            }
+        }
+    }
+    // The old slice at eight could lose the connection code. Preserve every
+    // remaining sentence in the final bubble instead of discarding the tail.
+    if (out.length>MAX_BUBBLES) {
+        return [...out.slice(0,MAX_BUBBLES-1),out.slice(MAX_BUBBLES-1).join('。')];
+    }
+    return out;
 }
 
 export function readModelTurn(value,plan,report=()=>{},blocked=null) {
@@ -111,6 +138,9 @@ export function readModelTurn(value,plan,report=()=>{},blocked=null) {
     if (messages.some(s=>!s)) return invalid('dialogue_line');
     const count=messages.join('\n').match(allSlots)?.length ?? 0;
     if (count!==(advance==='end'?1:0)) return invalid('code_slot');
+    const bubbles=displayBubbles(messages);
+    if (!bubbles.length || bubbles.some(s=>s.length>160 || fakeCode.test(s) || blocked?.test(s))) return invalid('dialogue_line');
+    if ((bubbles.join('\n').match(allSlots)?.length ?? 0)!==count) return invalid('code_slot');
     const has=key=>events.includes(key);
     const pending=plan.state.identity?.confirmed===false;
     if ((has('aliasRejected') && !plan.state.identity) ||
@@ -119,7 +149,7 @@ export function readModelTurn(value,plan,report=()=>{},blocked=null) {
         (has('snowDisclosed') && !(plan.receivedSnowReply || plan.state.facts?.healed))) return invalid('event_state');
     let identity=null;
     if (advance==='set_name' || advance==='set_alias') {
-        if ((has('aliasRejected') && label===plan.state.identity.name) || !validLabel(label) || !messages.some(line=>line.includes(label)) || CODE_PLACEHOLDER.test(label))
+        if ((has('aliasRejected') && label===plan.state.identity.name) || !validLabel(label) || !bubbles.some(line=>line.includes(label)) || CODE_PLACEHOLDER.test(label))
             return invalid('invalid_label');
         if (advance==='set_name' && !plan.inputs.some(line=>line.includes(label))) return invalid('name_mismatch');
         identity=label==='向导' ? {name:label,source:'anonymous'} :

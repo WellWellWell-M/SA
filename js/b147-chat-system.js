@@ -1,7 +1,7 @@
 import { opening } from './opening.mjs';
-import { createConnection } from './connection.mjs?v=b147-voice-2';
+import { createConnection } from './connection.mjs?v=b147-voice-3';
 import { transcriptWindow } from './b147-voice.mjs?v=b147-split-1';
-import { displayBubbles, freshTurnState, validTurnState, turnPlan, readModelTurn, applyModelTurn, isReplyRevision, exportSessionMemory, applyConnectionCode, CODE_PLACEHOLDER } from './b147-turn.mjs?v=b147-voice-2';
+import { displayBubbles, freshTurnState, validTurnState, turnPlan, readModelTurn, applyModelTurn, isReplyRevision, exportSessionMemory, applyConnectionCode, CODE_PLACEHOLDER } from './b147-turn.mjs?v=b147-voice-3';
 const onPreviewPage=(location.pathname ?? '/model-preview/').split('/').includes('model-preview');
 
 // ==================== 配置 ====================
