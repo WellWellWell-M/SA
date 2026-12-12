@@ -1,3 +1,4 @@
+import { validLabel } from './b147-turn.mjs?v=b147-voice-2';
 import { dialogueContext } from './b147-voice.mjs';
 
 const HELP = [
@@ -170,15 +171,17 @@ export function helpAt(phase) {
     return HELP[phase - 1];
 }
 
-export function createConnection(identity, history, version = 1) {
+export function createConnection(identity, history, version = 1, options = {}) {
     const interaction = history.filter(({ role }) => role === 'operator')
         .map(({ text }) => {
+            if (version===2) return 'x';
             const index = NICKNAMES.findIndex(([pattern]) => pattern.test(text));
             return index < 0 ? 'x' : String(index);
         }).slice(0, version === 2 ? MAX_SAVED_TURNS : 4).join('');
     const random = globalThis.crypto.getRandomValues(new Uint8Array(16));
     const id = Array.from(random, byte => byte.toString(16).padStart(2, '0')).join('');
-    const payload = new TextEncoder().encode(JSON.stringify([id, identity.name, identity.source, interaction, ...(version === 2 ? [2] : [])]));
+    const tail = version === 2 ? (options.helped === false ? [2, 0] : [2]) : [];
+    const payload = new TextEncoder().encode(JSON.stringify([id, identity.name, identity.source, interaction, ...tail]));
     return 'SA1-' + btoa(String.fromCharCode(...payload)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
@@ -190,19 +193,22 @@ export function decodeConnection(code) {
         const bytes = Uint8Array.from(atob(encoded), char => char.charCodeAt(0));
         const [id, name, source, interaction, version, ...extra] = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
         const extended = version === 2;
-        const validName = typeof name === 'string' && (cleanName(name) === name ||
-            (extended && name === '向导' && source !== 'player'));
+        const validName = extended ? validLabel(name) && (name!=='向导' || source!=='player')
+            : typeof name==='string' && cleanName(name)===name;
         const validTurns = typeof interaction === 'string' &&
             (extended ? /^[x0-4]{1,7}$/.test(interaction) : /^[x0-4]{0,4}$/.test(interaction));
-        if (extra.length || (version !== undefined && !extended) || typeof id !== 'string' || !/^[a-f0-9]{32}$/.test(id) ||
+        const unhelped = extended && extra.length === 1 && extra[0] === 0;
+        if ((extra.length && !unhelped) || (version !== undefined && !extended) || typeof id !== 'string' || !/^[a-f0-9]{32}$/.test(id) ||
             !validName || !(extended ? ['player', 'nickname', 'anonymous'] : ['player', 'nickname']).includes(source) ||
             !validTurns) throw new Error();
+        const helped = !unhelped;
         const themes = ['冰雪', '灯光或温暖', '抗拒', '关心或援助', '追问信息'];
         const turns = Array.from(interaction, (tag, index) => ({
             theme: themes[tag] ?? '其他回应',
-            effect: extended ? (index === 0 ? '在向导的精神图景中直接看见雪花。' : null) : HELP[index]
+            effect: unhelped ? null : (extended ? (index === 0 ? '在向导的精神图景中直接看见雪花。' : null) : HELP[index])
         }));
-        return { id, name, source, npc: 'B147', helped: true, outcome: extended ? '向导的回信传来了雪花意象，接线结束。' : HELP.at(-1), turns, ...(extended ? { version: 2 } : {}) };
+        const outcome = unhelped ? '双方尚未完成精神疏导，接线提前结束。' : (extended ? '向导的回信传来了雪花意象，接线结束。' : HELP.at(-1));
+        return { id, name, source, npc: 'B147', helped, outcome, turns, ...(extended ? { version: 2 } : {}) };
     } catch {
         throw new Error('无效的连接代码');
     }

@@ -31,13 +31,13 @@ jobs:
       - name: Assemble the public site
         run: |
           mkdir -p _site/css _site/js _site/assets/audio _site/assets/images
-          cp css/{variables,base,animations,components}.css _site/css/
+          cp css/{variables,base,animations,components,compact}.css _site/css/
           cp js/{config,background}.js _site/js/
           cp assets/audio/SA.mp3 _site/assets/audio/
           cp assets/images/{apple-touch-icon,favicon-16x16,favicon-32x32}.png _site/assets/images/
 
           cp index-public.html _site/index.html
-          cp js/b147-chat-system.js js/{connection,b147-voice,b147-turn}.mjs _site/js/
+          cp js/b147-chat-system.js js/{connection,b147-voice,b147-turn,opening}.mjs _site/js/
           mkdir -p _site/model-preview/js
           cp index-public.html _site/model-preview/index.html
           cp -R _site/css _site/assets _site/model-preview/

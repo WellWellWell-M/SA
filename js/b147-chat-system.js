@@ -1,6 +1,7 @@
-import { createConnection } from './connection.mjs?v=b147-dialogue-v5.5.57';
-import { transcriptWindow } from './b147-voice.mjs?v=b147-dialogue-v5.5.57';
-import { freshTurnState, validTurnState, turnPlan, buildTurnPrompt, readModelTurn, applyModelTurn, isReplyRevision, replyRevisionNote, exportSessionMemory, applyConnectionCode } from './b147-turn.mjs?v=b147-dialogue-v5.5.57';
+import { opening } from './opening.mjs';
+import { createConnection } from './connection.mjs?v=b147-voice-2';
+import { transcriptWindow } from './b147-voice.mjs?v=b147-split-1';
+import { displayBubbles, freshTurnState, validTurnState, turnPlan, readModelTurn, applyModelTurn, isReplyRevision, exportSessionMemory, applyConnectionCode, CODE_PLACEHOLDER } from './b147-turn.mjs?v=b147-voice-2';
 const onPreviewPage=(location.pathname ?? '/model-preview/').split('/').includes('model-preview');
 
 // ==================== 配置 ====================
@@ -14,10 +15,10 @@ const CONFIG = {
     },
 
     phase0Messages: [
-        { text: "哨兵B147，请求与向导连接。", instant: true, delay: 0 },
-        { text: "重复，哨兵B147，请求与向导连接。", delay: 2000 },
-        { text: "……有人吗？", delay: 2000 },
-        { text: "没有的话算了，我也就试试", delay: 2000 }
+        { text: opening[0], instant: true, delay: 0 },
+        { text: opening[1], delay: 2000 },
+        { text: opening[2], delay: 2000 },
+        { text: opening[3], delay: 2000 }
     ],
 
     persistence: {
@@ -40,7 +41,7 @@ const state = {
     identity: null,
     connectionCode: null,
     connectionTicket: null,
-    closingLead: null
+    pendingClosing: null
 };
 
 // ==================== 对话持久化 ====================
@@ -57,7 +58,7 @@ const persistence = {
                 identity: state.identity,
                 connectionCode: state.connectionCode,
                 connectionTicket: state.connectionTicket,
-                closingLead: state.closingLead,
+                pendingClosing: state.pendingClosing,
                 timestamp: Date.now()
             };
             localStorage.setItem(CONFIG.persistence.storageKey, JSON.stringify(data));
@@ -104,6 +105,44 @@ const elements = {
     sendBtn: document.getElementById('sendBtn'),
     form: document.getElementById('chatForm')
 };
+
+// 手机和电脑共用一份对话。切换宽度只改变显示，不重新初始化通讯。
+const compact = window.matchMedia('(max-width: 48rem)');
+function updateComposer() {
+    elements.sendBtn.textContent = compact.matches ? '[发送]' : '[EXECUTE]';
+    elements.userInput.placeholder = elements.userInput.disabled
+        ? (compact.matches ? '等待信号…' : 'Awaiting Transmission...')
+        : (compact.matches ? '输入回复…' : 'Inject Command Protocol...');
+}
+compact.addEventListener?.('change', updateComposer);
+
+let followLatest = true;
+elements.chatbox.addEventListener('scroll', () => {
+    const log = elements.chatbox;
+    followLatest = log.scrollHeight - log.scrollTop - log.clientHeight < 32;
+});
+
+// 软键盘可能只改变可视区域。仅在输入框聚焦时调整页面位置。
+function revealComposer() {
+    requestAnimationFrame(() => {
+        const view = window.visualViewport;
+        if (!compact.matches || document.activeElement !== elements.userInput || (view && view.scale !== 1)) return;
+        const top = view?.offsetTop ?? 0;
+        const height = view?.height ?? window.innerHeight;
+        const receiver = document.getElementById('receiver');
+        receiver.style.setProperty('--visible-height', height + 'px');
+        // 浏览器可能将输入框自动滚到屏幕中央，把前面的消息推到屏幕外。
+        const delta = Math.max(receiver.getBoundingClientRect().top - top - 8,
+            elements.form.getBoundingClientRect().bottom + 10 - top - height);
+        window.scrollBy(0, delta);
+        if (followLatest) elements.chatbox.scrollTop = elements.chatbox.scrollHeight;
+    });
+}
+elements.userInput.addEventListener('focus', revealComposer);
+elements.userInput.addEventListener('blur', () => {
+    document.getElementById('receiver').style.removeProperty('--visible-height');
+});
+window.visualViewport?.addEventListener('resize', revealComposer);
 
 // ==================== 加载指示器 ====================
 
@@ -191,7 +230,7 @@ function turnPurities(prevStage, reply, plan, count) {
             decay: true
         }));
     }
-    if (reply.advance === 'heal' || reply.advance === 'heal_ask') {
+    if (plan.receivedSnowReply) {
         return Array.from({ length: n }, (_, i) => ({
             purity: i === 0 ? 94 : (i % 2 === 1 ? 95 : 94),
             surgeFrom: i === 0 ? 28 : null,
@@ -293,6 +332,14 @@ class MessageQueue {
     createMessageElement(text, isOperator, options = {}) {
         const row = document.createElement('div');
         row.className = `message-row ${isOperator ? 'message-operator' : 'message-sentinel'}`;
+        // 实时显示和存档恢复共用分组标记。只有窄屏样式折叠重复信息。
+        if (!isOperator) {
+            const previous = elements.chatbox.lastElementChild;
+            if (previous?.classList.contains('message-sentinel') && !previous.classList.contains('loading-indicator-row')) {
+                previous.classList.add('compact-chain');
+            }
+            if (text === opening[2]) row.classList.add('pause');
+        }
 
         const meta = isOperator ?
             `<span>[OPERATOR_UNKNOWN] // UPLINK</span> <span class="text-[var(--primary)]">>>></span>` :
@@ -338,6 +385,7 @@ class MessageQueue {
 
     scrollToBottom() {
         requestAnimationFrame(() => {
+            if (compact.matches && !followLatest) return;
             elements.chatbox.scrollTop = elements.chatbox.scrollHeight;
         });
     }
@@ -352,6 +400,7 @@ const messageQueue = new MessageQueue();
 // ==================== Phase 0 自动播放 ====================
 
 async function startPhase0() {
+    followLatest = true;
     state.currentPhase = 0;
     disableUserInput();
     elements.chatbox.innerHTML = '';
@@ -360,13 +409,16 @@ async function startPhase0() {
         if (state.phase0Interrupted) break;
 
         const msg = CONFIG.phase0Messages[i];
+        const purity = PHASE0_PURITIES[i] ?? 12;
         messageQueue.add(msg.text, false, {
             instant: msg.instant,
             preDelay: msg.delay || 0,
-            purity: PHASE0_PURITIES[i] ?? 12
+            purity
         });
 
         await waitForQueueEmpty();
+        if (state.phase0Interrupted) break;
+        state.conversationHistory.push({ role: 'sentinel', text: msg.text, purity });
     }
 
     if (!state.phase0Interrupted) {
@@ -388,7 +440,7 @@ function waitForQueueEmpty() {
 function enableUserInput() {
     state.userInputEnabled = true;
     elements.userInput.disabled = false;
-    elements.userInput.placeholder = 'Inject Command Protocol...';
+    updateComposer();
     elements.sendBtn.disabled = false;
     const inputArea = document.querySelector('.terminal-input-area');
     if (inputArea) inputArea.classList.add('input-active');
@@ -397,7 +449,7 @@ function enableUserInput() {
 function disableUserInput() {
     state.userInputEnabled = false;
     elements.userInput.disabled = true;
-    elements.userInput.placeholder = 'Awaiting Transmission...';
+    updateComposer();
     elements.sendBtn.disabled = true;
     const inputArea = document.querySelector('.terminal-input-area');
     if (inputArea) inputArea.classList.remove('input-active');
@@ -405,27 +457,28 @@ function disableUserInput() {
 
 // ==================== PROMPT 系统 ====================
 
+// The transcript and the eventual archive must go to the same trusted service.
+function replyEndpoint() {
+    const configured = document.querySelector('meta[name="sa-reply-endpoint"]')?.content.trim();
+    if (!configured) throw new Error('unavailable');
+    const url = new URL(configured);
+    if (url.origin !== 'https://signal-attenuation-reply.wellwellwell-m-sa.workers.dev' ||
+        url.username || url.password || url.pathname !== '/reply' || url.search || url.hash) {
+        throw new Error('unavailable');
+    }
+    return url;
+}
+
 async function fetchModelTurn(plan, history) {
     const local = location.origin === 'http://127.0.0.1:8787';
-    const publicEndpoint = document.querySelector('meta[name="sa-reply-endpoint"]')?.content.trim();
-    if (!local && !publicEndpoint) throw new Error('unavailable');
-    const endpoint = local ? '/api/reply' : new URL(publicEndpoint);
-    if (!local && (endpoint.protocol !== 'https:' || endpoint.username || endpoint.password)) throw new Error('unavailable');
+    const endpoint = local ? '/api/reply' : replyEndpoint();
     // A short transcript stays under the Worker body limit and keeps the latest player turn verbatim.
-    // Preserve an older unresolved question if it would otherwise be lost.
-    const recent = transcriptWindow(history, 36, 15);
-    if (plan.kind === 'repair' && plan.askedEarlier && !recent.some(m => m.role === 'operator' && m.text === plan.askedEarlier)) {
-        recent.splice(0, 1, {role:'operator',text:plan.askedEarlier});
-    }
-    if (plan.offered && !recent.some(m => m.role === 'operator' && m.text.includes(plan.offered))) {
-        const original=history.find(m=>m.role==='operator'&&m.text.includes(plan.offered));
-        if (original) recent.splice(plan.kind==='repair'?1:0, 1, original);
-    }
+    const recent = transcriptWindow(history, 36, 15).map(({role,text})=>({role,text}));
     const started=Date.now();
     const limit=local ? 9000 : onPreviewPage ? 20000 : 27500;
     async function request(revision='') {
-        const payload = local ? {instructions:[buildTurnPrompt(plan),replyRevisionNote(revision)].filter(Boolean).join('\n\n'),history:recent}
-            : {phase:1, turn:state.turnState, lane:onPreviewPage?'preview':'public', history:recent, ...(revision ? {revision} : {})};
+        const payload = {phase:1, turn:state.turnState, lane:local || onPreviewPage ? 'preview' : 'public',
+            history:recent, ...(revision ? {revision} : {})};
         const elapsed=Date.now()-started;
         const response=await fetch(endpoint,{
             method:'POST',headers:{'Content-Type':'application/json'},
@@ -439,7 +492,7 @@ async function fetchModelTurn(plan, history) {
             throw new Error(response.status===429 ? body?.error==='rate_limited'?'rate':'budget' : 'unavailable');
         }
         let reason;
-        const turn=readModelTurn(local ? body?.reply : body?.turn,plan, code=>{reason=code;});
+        const turn=readModelTurn(body?.turn,plan, code=>{reason=code;});
         return {turn,reason};
     }
     const first=await request();
@@ -491,36 +544,33 @@ async function runModelTurn(returnFocus) {
     try {
         reply = await fetchModelTurn(plan,state.conversationHistory);
     } catch (error) {
-        if (!onPreviewPage && error.message === 'unavailable') {
-            await new Promise(resolve => setTimeout(resolve, 450));
-            try {
-                reply = await fetchModelTurn(plan,state.conversationHistory);
-            } catch (retryError) {
-                loadingIndicator.hide();
-                persistence.save();
-                showTurnRetry(retryError.message,returnFocus);
-                return;
-            }
-        } else {
-            loadingIndicator.hide();
-            persistence.save();
-            showTurnRetry(error.message,returnFocus);
-            return;
-        }
+        loadingIndicator.hide();
+        persistence.save();
+        showTurnRetry(error.message,returnFocus);
+        return;
     }
     const prevStage = state.turnState.stage;
     state.turnState = applyModelTurn(state.turnState,reply);
     state.identity = state.turnState.identity;
-    let spoken = reply.messages;
+    const bubbles=displayBubbles(reply.messages);
+    let spoken = bubbles;
     if (reply.advance==='end') {
         state.dialogueEnded=true;
-        state.connectionTicket=createConnection(state.identity,state.conversationHistory,2);
-        state.closingLead=null;
-        try {
-            state.connectionCode = await issueConnectionCode();
-            spoken = applyConnectionCode(reply.messages, state.connectionCode);
-        } catch {
-            spoken = applyConnectionCode(reply.messages, null);
+        state.connectionTicket=createConnection(state.identity,state.conversationHistory,2,{ helped: Boolean(state.turnState.facts?.healed) });
+        state.pendingClosing=null;
+        const archiveHistory = [...state.conversationHistory, ...bubbles.map(text => ({ role: 'sentinel', text }))];
+        // Retry the same ticket before rendering, preserving the model's message order.
+        state.connectionCode = await issueConnectionCode(archiveHistory).catch(() => null);
+        if (!state.connectionCode) {
+            state.connectionCode = await issueConnectionCode(archiveHistory).catch(() => null);
+        }
+        if (!/^[A-Z]{2}\d{4}$/.test(state.connectionCode)) {
+            // Keep everything from the missing code onward in order, even across reload.
+            const at = bubbles.findIndex(line => CODE_PLACEHOLDER.test(line));
+            state.pendingClosing = bubbles.slice(at);
+            spoken = bubbles.slice(0,at);
+        } else {
+            spoken = applyConnectionCode(bubbles, state.connectionCode);
         }
     }
     loadingIndicator.hide();
@@ -534,7 +584,7 @@ async function runModelTurn(returnFocus) {
     await waitForQueueEmpty();
     persistence.save();
     if (state.dialogueEnded) {
-        await showDialogueEnd();
+        await showDialogueEnd(true,true);
         return;
     }
     enableUserInput();
@@ -545,6 +595,7 @@ async function handleSend() {
     const val=[...elements.userInput.value.trim()].slice(0,50).join('').trim();
     if (!val || !state.userInputEnabled || state.isProcessing) return;
     const returnFocus=elements.form.contains(document.activeElement);
+    followLatest = true;
     disableUserInput();
     state.currentPhase++;
     state.conversationHistory.push({role:'operator',text:val});
@@ -554,16 +605,15 @@ async function handleSend() {
     await runModelTurn(returnFocus);
 }
 
-async function issueConnectionCode() {
+async function issueConnectionCode(archiveHistory = state.conversationHistory) {
     if (location.origin === 'http://127.0.0.1:8787' && state.connectionTicket) {
         return state.connectionTicket;
     }
-    const endpoint = document.querySelector('meta[name="sa-reply-endpoint"]')?.content.trim();
-    if (!endpoint) throw new Error('Connection service unavailable');
+    const endpoint = replyEndpoint();
     const response = await fetch(new URL('/connections', endpoint), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ticket: state.connectionTicket, memory: exportSessionMemory(state.turnState, state.conversationHistory) }),
+        body: JSON.stringify({ ticket: state.connectionTicket, memory: exportSessionMemory(state.turnState, archiveHistory) }),
         redirect: 'error',
         signal: AbortSignal.timeout(8000)
     });
@@ -616,7 +666,7 @@ function openCodeDialog(trigger) {
     dialog.showModal();
 }
 
-async function showDialogueEnd(openAutomatically = true) {
+async function showDialogueEnd(openAutomatically = true, alreadyRetried = false) {
     state.dialogueEnded = true;
     disableUserInput();
     persistence.save();
@@ -633,33 +683,28 @@ async function showDialogueEnd(openAutomatically = true) {
     const restartButton = endMessage.querySelector('[data-restart]');
     restartButton.addEventListener('click', restartConversation);
 
+    function offerCodeRetry() {
+        codeButton.textContent = '[RETRY CODE]';
+        codeButton.onclick = () => void displayCode(true);
+        codeButton.hidden = false;
+        elements.chatbox.appendChild(endMessage);
+    }
+
     async function displayCode(open) {
         codeButton.disabled = true;
         restartButton.disabled = true;
         try {
             if (!state.connectionCode) {
-                state.connectionCode = await issueConnectionCode();
-                if (state.closingLead) {
-                    // Only append the code inline if the final line actually introduces it; otherwise emit a clear separate bubble.
-                    const code=state.connectionCode;
-                    const lead=state.closingLead;
-                    const looksLikeCodeLead=/(?:连接码|接线码|连接代号|连接凭据|凭据|这串|这组|留着这|用这|这个码|接这儿|频道)/u.test(lead) || /[：:]\s*$/u.test(lead);
-                    if (/^[A-Z]{2}\d{4}$/.test(code)) {
-                        if (looksLikeCodeLead) {
-                            const line=lead.replace(/[。！!，,、；;：:…—\-\s]+$/u,'')+'：'+code;
-                            state.conversationHistory.push({role:'sentinel',text:line});
-                            messageQueue.add(line,false);
-                        } else {
-                            state.conversationHistory.push({role:'sentinel',text:lead});
-                            messageQueue.add(lead,false);
-                            const codeLine='连接代号：'+code;
-                            state.conversationHistory.push({role:'sentinel',text:codeLine});
-                            messageQueue.add(codeLine,false);
-                        }
-                    } else {
-                        state.conversationHistory.push({role:'sentinel',text:lead});
-                        messageQueue.add(lead,false);
+                const pending = state.pendingClosing ?? [];
+                const archive = [...state.conversationHistory,...pending.map(text=>({role:'sentinel',text}))];
+                state.connectionCode = await issueConnectionCode(archive);
+                if (pending.length) {
+                    const lines = applyConnectionCode(pending, state.connectionCode);
+                    for (const text of lines) {
+                        state.conversationHistory.push({role:'sentinel',text});
+                        messageQueue.add(text,false);
                     }
+                    state.pendingClosing = null;
                     persistence.save();
                     await waitForQueueEmpty();
                 } else {
@@ -672,10 +717,7 @@ async function showDialogueEnd(openAutomatically = true) {
             elements.chatbox.appendChild(endMessage);
             if (open) openCodeDialog(codeButton);
         } catch {
-            codeButton.textContent = '[RETRY CODE]';
-            codeButton.onclick = () => void displayCode(true);
-            codeButton.hidden = false;
-            elements.chatbox.appendChild(endMessage);
+            offerCodeRetry();
         } finally {
             restartButton.disabled = false;
             codeButton.disabled = false;
@@ -683,7 +725,12 @@ async function showDialogueEnd(openAutomatically = true) {
         }
     }
 
-    await displayCode(openAutomatically);
+    if (alreadyRetried && !state.connectionCode && state.pendingClosing) {
+        offerCodeRetry();
+        messageQueue.scrollToBottom();
+    } else {
+        await displayCode(openAutomatically);
+    }
 }
 
 function restartConversation() {
@@ -703,7 +750,7 @@ function restartConversation() {
     state.identity = null;
     state.connectionCode = null;
     state.connectionTicket = null;
-    state.closingLead = null;
+    state.pendingClosing = null;
 
     // 清空消息队列
     messageQueue.clear();
@@ -730,7 +777,8 @@ function restoreConversation() {
     state.identity = saved.identity ?? null;
     state.connectionCode = saved.connectionCode ?? null;
     state.connectionTicket = saved.connectionTicket ?? null;
-    state.closingLead = typeof saved.closingLead === 'string' ? saved.closingLead : null;
+    state.pendingClosing = Array.isArray(saved.pendingClosing) && saved.pendingClosing.every(s=>typeof s==='string')
+        ? saved.pendingClosing : typeof saved.closingLead==='string' ? [saved.closingLead] : null;
     state.phase0Interrupted = true; // 恢复的对话已经跳过了 Phase 0
 
     // 重新渲染所有消息（instant 模式）

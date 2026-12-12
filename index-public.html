@@ -63,6 +63,7 @@
     <link rel="stylesheet" href="css/base.css?v=connection-crt"> <!-- 基础样式 -->
     <link rel="stylesheet" href="css/animations.css"> <!-- 动画效果 -->
     <link rel="stylesheet" href="css/components.css?v=signal-purity-v2"> <!-- 组件样式 -->
+    <link rel="stylesheet" href="css/compact.css">
 
     <!-- 
         网站图标（Favicon）
@@ -95,7 +96,7 @@
         pt/pb：上下内边距（padding top/bottom）
         px：左右内边距（padding x轴）
     -->
-    <header class="max-w-7xl mx-auto pt-12 sm:pt-16 md:pt-20 pb-6 sm:pb-8 md:pb-10 px-4 sm:px-6">
+    <header id="hero" class="max-w-7xl mx-auto pt-12 sm:pt-16 md:pt-20 pb-6 sm:pb-8 md:pb-10 px-4 sm:px-6">
         <!-- 
             顶部小标题
             mono：等宽字体
@@ -161,7 +162,7 @@
                 position: relative：为绝对定位的子元素提供基准
                 overflow: hidden：隐藏溢出内容
             -->
-            <section class="content-card" style="position: relative; overflow: hidden;">
+            <section id="receiver" class="content-card" style="position: relative; overflow: hidden;">
                 <!-- 
                     背景水印文字 "LIVE FEED"
                     absolute：绝对定位
@@ -178,7 +179,7 @@
                 <div class="terminal-header">
                     <h2 class="text-2xl font-bold mono uppercase tracking-widest">
                         <!-- LIVE 标签 -->
-                        <span class="tag">LIVE</span> Signal Intercept // 实时信号截获
+                        <span class="tag">LIVE</span> Signal Intercept <span class="sub">// 实时信号截获</span>
                     </h2>
                     <!-- 右侧信息：目标和信号指示器 -->
                     <div class="flex items-center gap-6 mono text-xs">
@@ -210,7 +211,7 @@
                 -->
                 <form id="chatForm" autocomplete="off" class="terminal-input-area mt-6">
                     <!-- 终端提示符 -->
-                    <span class="input-prompt">GUIDE@STATION:~$</span>
+                    <span class="input-prompt"><span>GUIDE@STATION:</span>~$</span>
 
                     <!-- 
                         命令输入框
@@ -219,10 +220,10 @@
                         aria-label：无障碍标签，帮助屏幕阅读器理解这个元素
                     -->
                     <input type="text" id="userInput" name="b147Transmission" autocomplete="off" maxlength="50" class="command-input" placeholder="Awaiting Transmission..."
-                        aria-label="Command input" maxlength="300" enterkeyhint="send" required disabled>
+                        aria-label="输入回复" enterkeyhint="send" required disabled>
 
                     <!-- 执行按钮：点击后发送消息 -->
-                    <button type="submit" id="sendBtn" class="execute-btn" aria-label="Execute command" disabled>[EXECUTE]</button>
+                    <button type="submit" id="sendBtn" class="execute-btn" disabled>[EXECUTE]</button>
                 </form>
             </section>
 
@@ -389,7 +390,7 @@
         放在 body 结束前，确保 DOM 元素已经加载完成
     -->
     <script src="js/background.js"></script> <!-- 背景动画脚本 -->
-    <script type="module" src="js/b147-chat-system.js?v=b147-dialogue-v5.5.54"></script> <!-- B147 AI 聊天系统 -->
+    <script type="module" src="js/b147-chat-system.js?v=b147-voice-2"></script> <!-- B147 AI 聊天系统 -->
 </body>
 
 </html>
