@@ -26,7 +26,7 @@ function wrapLine(ctx,text){
     return lines;
 }
 
-async function renderPoster(art,flow){
+async function renderPoster(art,flow,code,privateView){
     if(!art.naturalWidth) throw Error('Missing illustration');
     const cover=Math.round(width*art.naturalHeight/art.naturalWidth);
     const heading=Math.round(cover*.71);
@@ -41,7 +41,8 @@ async function renderPoster(art,flow){
             layout.push({postscript:true,y});
             y+=112;
         } else {
-            for(const source of node.textContent.split('\n')){
+            const body=code ? node.textContent.replaceAll(code,'••••••') : node.textContent;
+            for(const source of body.split('\n')){
                 for(const text of wrapLine(ctx,source)){
                     layout.push({text,y});
                     y+=68;
@@ -52,7 +53,8 @@ async function renderPoster(art,flow){
     }
     const height=Math.max(cover,y+150);
     // Clip only the top. Keep the illustration, heading and text in register.
-    const outputHeight=height-cropTop;
+    const bottom=height+(privateView ? 158 : 0);
+    const outputHeight=bottom-cropTop;
     const scale=Math.min(1,12500/outputHeight);
     canvas.width=Math.ceil(width*scale);
     canvas.height=Math.ceil(outputHeight*scale);
@@ -68,7 +70,7 @@ async function renderPoster(art,flow){
     paper.addColorStop(0,'#152a3b');
     paper.addColorStop(.62,'#122434');
     paper.addColorStop(1,'#101e2c');
-    fill(paper,0,0,width,height);
+    fill(paper,0,0,width,bottom);
     ctx.drawImage(art,0,0,width,cover);
     const fadeStart=cover*.62;
     const veil=ctx.createLinearGradient(0,fadeStart,0,cover);
@@ -81,9 +83,9 @@ async function renderPoster(art,flow){
         const fog=ctx.createRadialGradient(x,y,0,x,y,r);
         fog.addColorStop(0,'rgba(154,205,228,.13)');
         fog.addColorStop(1,'rgba(154,205,228,0)');
-        fill(fog,0,0,width,height);
+        fill(fog,0,0,width,bottom);
     }
-    for(let i=0;i<height;i+=6) fill('#0717280a',0,i,width,2);
+    for(let i=0;i<bottom;i+=6) fill('#0717280a',0,i,width,2);
     ctx.textAlign='left';
     ctx.textBaseline='alphabetic';
     ctx.save();
@@ -118,6 +120,14 @@ async function renderPoster(art,flow){
     print('信号衰减  ·  首次连接  ·  未发送记录',141,height-76,'24px sans-serif','#b4c7d1');
     ctx.textAlign='right';
     print('SIGNAL ATTENUATION',998,height-77,'22px '+mono,'#97acba');
+    if(privateView && code){
+        fill('#cce0ed35',82,height-16,916,2);
+        print('私人留存  //  请勿公开',998,height+65,'500 28px sans-serif','#dbe8ef');
+        ctx.textAlign='left';
+        print('连接代号',82,height+65,'500 28px sans-serif','#b9cfdc');
+        if('letterSpacing' in ctx) ctx.letterSpacing='5px';
+        print(code,225,height+70,'bold 50px '+mono,lime);
+    }
     try {
         return await new Promise((resolve,reject)=>canvas.toBlob(blob=>blob?resolve(blob):reject(Error('PNG unavailable')),'image/png'));
     } finally {
@@ -126,7 +136,7 @@ async function renderPoster(art,flow){
 }
 
 // No network upload. A second, explicit click invokes the system share sheet.
-export function bindJournalShare(dialog,portraitSrc,flow,button){
+export function bindJournalShare(dialog,portraitSrc,flow,button,code){
     const panel=document.createElement('section');
     panel.className='log-export';
     panel.hidden=true;
@@ -139,54 +149,105 @@ export function bindJournalShare(dialog,portraitSrc,flow,button){
           <h2>分享日志</h2>
           <span data-size></span>
         </div>
+        <div class="poster-versions" role="group" aria-label="长图版本" hidden>
+          <button type="button" aria-pressed="true">公开分享</button>
+          <button type="button" aria-pressed="false">私人留存</button>
+        </div>
         <span role="status"></span><div class="poster-actions">
       <button type="button" data-back>
         <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M21 12H3m8-8-8 8 8 8"/></svg>返回日志
       </button>
-        <a hidden download="${name}"><svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12 2v13m-5-5 5 5 5-5M4 16v5h16v-5"/></svg>保存图片</a>
+        <a hidden download="${name}"><svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12 2v13m-5-5 5 5 5-5M4 16v5h16v-5"/></svg><span>保存图片</span></a>
         <button type="button" data-send hidden>系统分享</button>
       </div></footer>`;
     dialog.appendChild(panel);
     const back=panel.querySelector('[data-back]');
     const send=panel.querySelector('[data-send]');
-    const image=panel.querySelector('img');
-    image.onload=()=>{
-        panel.querySelector('[data-size]').textContent='PNG   /   '+image.naturalWidth+' × '+image.naturalHeight;
-    };
+    const versions=panel.querySelector('.poster-versions');
+    const [publicButton,privateButton]=versions.querySelectorAll('button');
+    const scroll=panel.querySelector('.poster-scroll');
     const save=panel.querySelector('a');
     const status=panel.querySelector('[role=status]');
+    const size=panel.querySelector('[data-size]');
     const content=dialog.querySelector('.log-page');
     const tools=button.parentElement;
     const dismiss=dialog.querySelector('.log-dismiss');
-    let url, file, pending=false, scheduled=false;
+    // Each variant owns a separate image. A late load cannot replace the selected PNG.
+    const shared={image:scroll.querySelector('img'),name};
+    const personal={image:new Image(),name:'B147-001-私人留存-请勿公开.png'};
+    const hasCode=typeof code==='string' && /^[A-Z]{2}\d{4}$/.test(code);
+    if(hasCode){
+        versions.hidden=false;
+        personal.image.alt='私人留存长图，图尾含连接代号，请勿公开';
+        personal.image.hidden=true;
+        scroll.appendChild(personal.image);
+    }
+    let active=shared, scheduled=false;
+    function update(){
+        const privateView=active===personal;
+        const ready=Boolean(active.url);
+        panel.querySelector('h2').textContent=privateView?'保存日志':'分享日志';
+        shared.image.hidden=privateView || !ready;
+        personal.image.hidden=!privateView || !ready;
+        publicButton.setAttribute('aria-pressed',String(!privateView));
+        privateButton.setAttribute('aria-pressed',String(privateView));
+        send.hidden=privateView || !shared.file;
+        save.hidden=!ready;
+        save.querySelector('span').textContent=privateView?'保存私人版':'保存图片';
+        size.textContent='';
+        if(!ready){
+            save.removeAttribute('href');
+            status.textContent=active.failed?'生成失败，请返回日志后重试。':
+                privateView?'正在生成含连接代号的私人版…':'正在生成竖版长图…';
+            return;
+        }
+        save.download=active.name;
+        save.href=active.url;
+        const img=active.image;
+        size.textContent='PNG   /   '+img.naturalWidth+' × '+img.naturalHeight;
+        status.textContent=privateView?'图尾含连接代号，仅供自己保存，请勿公开。':'不含连接代号，分享前请检查日志正文。';
+        scroll.scrollTop=privateView?scroll.scrollHeight:0;
+    }
+    function select(target){
+        active=target;
+        update();
+        prepare(target);
+    }
+    publicButton.addEventListener('click',()=>select(shared));
+    privateButton.addEventListener('click',()=>{ if(hasCode) select(personal); });
     function returnToLog(){
         panel.hidden=true;
         content.inert=tools.inert=dismiss.inert=false;
         button.focus({preventScroll:true});
     }
-    back.onclick=returnToLog;
+    back.addEventListener('click',returnToLog);
     dialog.addEventListener('cancel',e=>{
         if(panel.hidden) return;
         e.preventDefault();
         returnToLog();
     });
     dialog.addEventListener('close',()=>{
-        image.removeAttribute('src');
         save.removeAttribute('href');
-        if(url) URL.revokeObjectURL(url);
-        url=file=null;
-    },{once:true});
-    send.onclick=async()=>{
-        try{
-            await navigator.share({files:[file]});
-        }catch(e){
-            if(e.name!=='AbortError') status.textContent='系统分享不可用，请保存图片后分享。';
+        for(const target of [shared,personal]){
+            target.image.removeAttribute('src');
+            if(target.url) URL.revokeObjectURL(target.url);
+            target.url=target.file=null;
         }
-    };
-    // One job and one object URL per reader. A click can start the job early.
-    async function prepare(){
-        if(!dialog.open || url || pending) return;
-        pending=true;
+    },{once:true});
+    send.addEventListener('click',async()=>{
+        if(active!==shared || !shared.file || panel.hidden || !dialog.open) return;
+        try{
+            await navigator.share({files:[shared.file]});
+        }catch(e){
+            if(e.name!=='AbortError' && active===shared) status.textContent='系统分享不可用，请保存公开版后分享。';
+        }
+    });
+    // Pre-render only the public poster. Generate a private copy on explicit request.
+    async function prepare(target){
+        if(!dialog.open || target.url || target.pending) return;
+        target.pending=true;
+        target.failed=false;
+        let url;
         try{
             const art=new Image();
             if(panel.hidden) art.fetchPriority='low';
@@ -201,39 +262,42 @@ export function bindJournalShare(dialog,portraitSrc,flow,button){
                 art.src=portraitSrc;
             });
             if(!dialog.open) return;
-            const blob=await renderPoster(art,flow);
+            const blob=await renderPoster(art,flow,hasCode ? code : '',target===personal);
             if(!dialog.open) return;
             url=URL.createObjectURL(blob);
-            image.src=save.href=url;
-            image.hidden=save.hidden=false;
-            status.textContent='长图包含完整日志，分享前请确认。';
-            if(navigator.share && navigator.canShare && typeof File==='function'){
-                file=new File([blob],name,{type:'image/png'});
-                try { send.hidden=!navigator.canShare({files:[file]}); }
-                catch { send.hidden=true; }
+            await new Promise((resolve,reject)=>{
+                target.image.onload=resolve;
+                target.image.onerror=reject;
+                target.image.src=url;
+            });
+            if(!dialog.open) return;
+            target.url=url;
+            if(target===shared && navigator.share && navigator.canShare && typeof File==='function'){
+                try {
+                    const file=new File([blob],name,{type:'image/png'});
+                    if(navigator.canShare({files:[file]})) shared.file=file;
+                }catch{ /* Download remains available. */ }
             }
         }catch{
-            if(dialog.open && !panel.hidden) status.textContent='暂时无法生成图片，请返回日志后重试。';
+            target.failed=true;
         }finally{
-            pending=false;
+            if(url && !target.url) URL.revokeObjectURL(url);
+            target.pending=false;
+            if(dialog.open && active===target) update();
         }
     }
-    button.onclick=()=>{
+    button.addEventListener('click',()=>{
         panel.hidden=false;
         content.inert=tools.inert=dismiss.inert=true;
+        select(shared);
         back.focus({preventScroll:true});
-        panel.querySelector('.poster-scroll').scrollTop=0;
-        if(!url){
-            status.textContent='正在生成竖版长图…';
-            prepare();
-        }
-    };
+    });
     return function prepareWhileReading(){
-        if(scheduled || url || pending) return;
+        if(scheduled || shared.url || shared.pending) return;
         scheduled=true;
         const start=()=>{
             scheduled=false;
-            if(panel.hidden && !button.hidden) return prepare();
+            if(panel.hidden && !button.hidden) return prepare(shared);
         };
         if(globalThis.scheduler?.postTask) globalThis.scheduler.postTask(start,{priority:'background'});
         else setTimeout(start,0);

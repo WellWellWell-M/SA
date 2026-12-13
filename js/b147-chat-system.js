@@ -1,8 +1,8 @@
-import {offerJournal,offerCodeCopy} from './sentinel-log.mjs?v=prologue-4p';
+import {offerJournal,offerCodeCopy} from './sentinel-log.mjs?v=prologue-4t';
 import { opening } from './opening.mjs';
 import { createConnection } from './connection.mjs?v=b147-voice-3';
 import { transcriptWindow } from './b147-voice.mjs?v=b147-split-1';
-import { displayBubbles, freshTurnState, validTurnState, turnPlan, readModelTurn, applyModelTurn, isReplyRevision, exportSessionMemory, applyConnectionCode, CODE_PLACEHOLDER } from './prologue-turn.mjs?v=prologue-4p';
+import { displayBubbles, freshTurnState, validTurnState, turnPlan, readModelTurn, applyModelTurn, isReplyRevision, exportSessionMemory, applyConnectionCode, CODE_PLACEHOLDER } from './prologue-turn.mjs?v=prologue-4t';
 import * as classicProtocol from './b147-turn.mjs';
 const currentProtocol={turnPlan,readModelTurn,applyModelTurn,exportSessionMemory};
 let protocol=currentProtocol;
@@ -643,7 +643,12 @@ async function issueConnectionCode(archiveHistory = state.conversationHistory) {
     const response = await fetch(new URL('/connections', endpoint), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...(journalEnabled() ? {turnVersion:4} : {}), ticket: state.connectionTicket, memory: protocol.exportSessionMemory(state.turnState, archiveHistory) }),
+        body: JSON.stringify({
+            ...(journalEnabled() ? {turnVersion:4} : {}),
+            ticket: state.connectionTicket,
+            memory: journalEnabled() ? protocol.exportSessionMemory(state.turnState, archiveHistory, state.sentinelLog)
+                                     : protocol.exportSessionMemory(state.turnState, archiveHistory)
+        }),
         redirect: 'error',
         signal: AbortSignal.timeout(8000)
     });
@@ -724,6 +729,7 @@ async function showDialogueEnd(openAutomatically = true, alreadyRetried = false)
     const showJournal=()=>{
         if(!logButton || !endMessage.isConnected) return;
         offerJournal(logButton,state.sentinelLog,{
+            code: state.connectionCode,
             notify: !state.logNotified,
             firstRead: !state.logRead,
             onNotified(){ state.logNotified=true; persistence.save(); },

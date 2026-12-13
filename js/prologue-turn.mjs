@@ -96,8 +96,7 @@ export function readModelTurn(raw,plan,report=()=>{},blocked) {
         else if(Array.isArray(journal) && journal.every(p=>typeof p==='string'))
             log=journal.map(p=>p.trim()).filter(Boolean).join('\n\n');
     }
-    const sentinelLog=log.length<=6000 && !CODE_PLACEHOLDER.test(log) &&
-        !/\b[A-Z]{2}\d{4}\b|SA1-|[\u0000-\u0008\u000b\u000c\u000e-\u001f]/u.test(log) ? log : '';
+    const sentinelLog=journalText(log);
     return {advance,label,events,messages:lines.messages,sentinelLog,
         meta:{healed:plan.receivedSnowReply,snowReplyTurn:plan.snowReplyTurn}};
 }
@@ -123,6 +122,14 @@ export function applyModelTurn(state,r) {
     if(r.advance==='end') next.stage='farewell';
     return next;
 }
-export function exportSessionMemory(state,history) {
-    return archive(state,history,94);
+// The record is plain text, never another dialogue turn or a public ticket field.
+export function journalText(log) {
+    return typeof log==='string' && log.length<=6000 && log.trim() && !CODE_PLACEHOLDER.test(log) &&
+        !/\b[A-Z]{2}\d{4}\b|SA1-|[\u0000-\u0008\u000b\u000c\u000e-\u001f]/u.test(log) ? log : '';
+}
+export function exportSessionMemory(state,history,log) {
+    const memory=archive(state,history,94);
+    const sentinelLog=journalText(log);
+    if(sentinelLog) memory.sentinelLog=sentinelLog;
+    return memory;
 }

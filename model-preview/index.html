@@ -75,7 +75,7 @@
 
     <!-- Apple 设备图标（用于添加到主屏幕时显示） -->
     <link rel="apple-touch-icon" sizes="180x180" href="assets/images/apple-touch-icon.png">
-    <link rel="stylesheet" href="css/journal.css?v=prologue-4p">
+    <link rel="stylesheet" href="css/journal.css?v=prologue-4t">
 </head>
 
 <body>
@@ -221,11 +221,12 @@
                         aria-label：无障碍标签，帮助屏幕阅读器理解这个元素
                     -->
                     <input type="text" id="userInput" name="b147Transmission" autocomplete="off" maxlength="50" class="command-input" placeholder="Awaiting Transmission..."
-                        aria-label="输入回复" enterkeyhint="send" required disabled>
+                        aria-label="输入回复" aria-describedby="archive-note" enterkeyhint="send" required disabled>
 
                     <!-- 执行按钮：点击后发送消息 -->
                     <button type="submit" id="sendBtn" class="execute-btn" disabled>[EXECUTE]</button>
                 </form>
+                <p id="archive-note">通讯结束时，对话与哨兵日志将随代号存入云端。请勿填写个人隐私。</p>
             </section>
 
 
@@ -391,7 +392,7 @@
         放在 body 结束前，确保 DOM 元素已经加载完成
     -->
     <script src="js/background.js"></script> <!-- 背景动画脚本 -->
-    <script type="module" src="js/b147-chat-system.js?v=prologue-4p"></script> <!-- B147 AI 聊天系统 -->
+    <script type="module" src="js/b147-chat-system.js?v=prologue-4t"></script> <!-- B147 AI 聊天系统 -->
 </body>
 
 </html>

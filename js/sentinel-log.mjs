@@ -1,12 +1,11 @@
-import {bindJournalShare} from './journal-share.mjs?v=prologue-4p';
+import {bindJournalShare} from './journal-share.mjs?v=prologue-4t';
 
-// Only the current session owns the journal. Neither the art nor the body is
-// part of the conversation, the model input or the code lookup payload.
+// Render from this session. There is no public journal lookup by code.
 const titleMarkup='<b>001</b> PRIVATE LOG <span>//</span> 私人记录';
 const landscapeSrc=new URL('../assets/images/b147-log-001.webp',import.meta.url).href;
 const portraitSrc=new URL('../assets/images/b147-log-001-portrait.webp',import.meta.url).href;
 
-function mountReader(dialog,body,firstRead) {
+function mountReader(dialog,body,firstRead,code) {
     dialog.classList.add('journal-reader');
     dialog.removeAttribute('aria-labelledby');
     dialog.setAttribute('aria-label','B147 哨兵日志 · 私人记录');
@@ -42,7 +41,7 @@ function mountReader(dialog,body,firstRead) {
     const flow=dialog.querySelector('.log-flow');
     const mode=dialog.querySelector('.log-mode');
     const share=dialog.querySelector('.log-share');
-    const prepareShare=bindJournalShare(dialog,portraitSrc,flow,share);
+    const prepareShare=bindJournalShare(dialog,portraitSrc,flow,share,code);
     // Text is untrusted. Preserve the author's paragraphs and optional postscript.
     for(const block of body.trim().split(/\r?\n\s*\r?\n|\r?\n(?=补记\s*(?:\r?\n|$))/u)){
         const lines=block.split(/\r?\n/);
@@ -129,7 +128,7 @@ function mountReader(dialog,body,firstRead) {
     if(art.complete && art.naturalWidth) loaded();
 }
 
-export function offerJournal(trigger,body,{notify,firstRead,onNotified,onRead}){
+export function offerJournal(trigger,body,{notify,firstRead,onNotified,onRead,code}){
     const open=ask=>{
         if(!trigger.isConnected || document.querySelector('dialog[open]')) return;
         const dialog=document.createElement('dialog');
@@ -144,7 +143,7 @@ export function offerJournal(trigger,body,{notify,firstRead,onNotified,onRead}){
           <footer><form method="dialog"><button class="restart-btn">稍后</button></form>
             <button class="restart-btn" type="button" data-read autofocus>查看</button></footer>`;
         const view=()=>{
-            mountReader(dialog,body,firstRead);
+            mountReader(dialog,body,firstRead,code);
             if(firstRead){ firstRead=false; onRead(); }
         };
         dialog.addEventListener('close',()=>dialog.remove(),{once:true});
