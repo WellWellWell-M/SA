@@ -1,0 +1,65 @@
+name: Deploy Public Version to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/deploy-public.yml'
+      - 'index-public.html'
+      - 'css/**'
+      - 'js/**'
+      - 'assets/**'
+      - 'model-preview/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - uses: actions/configure-pages@v4
+      - name: Assemble the public site
+        run: |
+          mkdir -p _site/css _site/js _site/assets/audio _site/assets/images
+          cp css/{variables,base,animations,components,compact}.css _site/css/
+          cp js/{config,background}.js _site/js/
+          cp assets/audio/SA.mp3 _site/assets/audio/
+          cp assets/images/{apple-touch-icon,favicon-16x16,favicon-32x32}.png _site/assets/images/
+
+          cp index-public.html _site/index.html
+          cp js/b147-chat-system.js js/{connection,b147-voice,b147-turn,opening}.mjs _site/js/
+          cp css/journal.css _site/css/
+          cp js/{prologue-turn,sentinel-log,journal-share}.mjs _site/js/
+          cp assets/images/{b147-log-001,b147-log-001-portrait}.webp _site/assets/images/
+          mkdir -p _site/model-preview/js
+          cp model-preview/index.html _site/model-preview/index.html
+          cp -R _site/css _site/assets _site/model-preview/
+          cp _site/js/* _site/model-preview/js/
+          cp model-preview/js/{b147-chat-system.js,prologue-turn.mjs,sentinel-log.mjs,journal-share.mjs} _site/model-preview/js/
+          cp model-preview/css/journal.css _site/model-preview/css/
+          cp model-preview/assets/images/b147-log-001.webp _site/model-preview/assets/images/
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/deploy-pages@v4
+        id: deployment

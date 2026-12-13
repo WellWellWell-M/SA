@@ -1,0 +1,487 @@
+/* Keep the terminal palette, quiet the scanlines for long text. */
+.journal-dialog {
+    text-align: left;
+    width: min(36rem, calc(100% - 2rem));
+    max-height: 84vh;
+    max-height: 84dvh;
+    padding: 0 clamp(1rem, 4vw, 2rem) 1.25rem;
+    background: var(--surface);
+    overflow: auto;
+}
+.journal-dialog::after { opacity: .25; }
+.journal-dialog::backdrop { background: rgb(0 5 3 / 78%); }
+.connection-dialog:modal { overscroll-behavior: contain; }
+.connection-dialog::backdrop {
+    overflow: hidden;
+    overscroll-behavior: contain;
+}
+.code-copy-status { min-height: 1.6em; font-size: .85rem; color: var(--primary); }
+.code-copy-status code { user-select: all; }
+.journal-dialog > header h2 { font-size: .875rem; letter-spacing: .1em; }
+.journal-dialog > header { position: sticky; top: 0; background: var(--surface); z-index: 1; }
+.journal-dialog > p { color: #e0e7dd; font: 1rem/1.95 'Noto Sans SC', sans-serif;
+    margin: 1.25rem 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.journal-dialog > footer { display: flex; justify-content: flex-end; gap: .75rem; }
+.journal-dialog button, .dialogue-end-container .restart-btn {
+    opacity: 1; min-height: 44px; margin-block: .25rem;
+}
+.journal-dialog button { font-size: .875rem; padding-inline: 1rem; }
+.journal-dialog [data-read] { color: var(--bg); background: var(--primary); }
+.journal-dialog :focus-visible, .dialogue-end-container :focus-visible {
+    outline: 2px solid var(--primary); outline-offset: 2px;
+}
+
+/* The notification and the opened record share one native dialog. */
+.journal-dialog.journal-reader {
+    --log-signal: var(--primary);
+    --log-label: #acbeca;
+    width: min(75rem, 94vw, 156vh);
+    width: min(75rem, 94vw, 156dvh);
+    aspect-ratio: 16 / 9;
+    max-width: none;
+    max-height: none;
+    isolation: isolate;
+    overflow: hidden;
+    background: #060b10;
+    border: 1px solid #91aec341;
+    border-radius: 8px;
+    padding: 0;
+    color: #f1f6fa;
+    box-shadow: 0 24px 95px #000a;
+    font-family: 'JetBrains Mono','SFMono-Regular',Consolas,monospace;
+}
+.journal-reader::backdrop { background: rgb(2 6 9 / 87%); }
+.journal-reader::after { z-index: 1; opacity: .17; }
+.log-art, .journal-reader::before, .log-page {
+    position: absolute;
+    inset: 0;
+}
+.log-art { display: block; width: 100%; height: 100%; object-fit: contain; }
+.journal-reader::before {
+    content: '';
+    z-index: 1;
+    background: linear-gradient(90deg, #04090df5, #050b10de 24%, #071017a8 39%, transparent 57%);
+    pointer-events: none;
+}
+.log-page {
+    text-align: left;
+    z-index: 2;
+    inset: 10% 55% 9% 5%;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
+.log-heading h2 {
+    display: flex;
+    align-items: center;
+    gap: .74em;
+    color: #f5f8fc;
+    font: 600 clamp(.92rem, 1.25vw, 1.1rem)/1.5 'JetBrains Mono',monospace;
+    letter-spacing: .15em;
+    white-space: nowrap;
+}
+.log-heading b {
+    padding: .13em .55em;
+    border-radius: 2px;
+    background: var(--log-signal);
+    color: #0a150c;
+    font-size: .86em;
+    letter-spacing: .08em;
+}
+.log-heading span { color: #a3b4bf9e; }
+.log-heading div {
+    border-top: 1px solid #d2e8ff29;
+    margin-top: .95rem;
+    padding-top: .68rem;
+    font-size: .72rem;
+    letter-spacing: .12em;
+    color: var(--log-label);
+}
+.log-heading { margin-bottom: clamp(1.2rem, 2.5vw, 2rem); }
+.log-flow {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+    padding: 0 1rem 0 1.2rem;
+    border-left: 2px solid var(--log-signal);
+    overflow: auto;
+    scrollbar-width: thin;
+    scrollbar-color: #c5eb7073 transparent;
+    overscroll-behavior: contain;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+    font: 400 clamp(1rem, 1.2vw, 1.125rem)/1.94 'Noto Sans SC','PingFang SC','Microsoft Yahei',sans-serif;
+    letter-spacing: .035em;
+    text-shadow: 0 1px 4px #01070b;
+}
+.log-flow p { margin: 0; }
+.log-flow p+p { margin-top: 1em; }
+.log-flow h3 {
+    border-top: 1px dashed #bfd9e44d;
+    margin: 1.4rem 0 .8rem;
+    padding-top: 1.1rem;
+    color: var(--log-signal);
+    font: 500 .84rem/1.6 'Noto Sans SC', sans-serif;
+    letter-spacing: .18em;
+}
+.log-tail {
+    display: flex;
+    align-items: center;
+    gap: .7em;
+    margin-top: 1.15rem;
+    border-top: 1px solid #d2e8ff2e;
+    padding-top: .85rem;
+    color: var(--log-label);
+    font-size: .72rem;
+    letter-spacing: .095em;
+}
+.log-bars { display: inline-flex; gap: 2px; align-items: flex-end; }
+.log-bars i { width: 2px; height: 4px; background: var(--log-signal); }
+.log-bars i:nth-child(2) { height: 7px; }
+.log-bars i:nth-child(3) { height: 10px; opacity: .55; }
+.log-bars i:last-child { height: 13px; opacity: .24; }
+.log-page.more .log-tail::after {
+    content: '↓ SCROLL';
+    margin-left: auto;
+    color: var(--log-signal);
+    font-size: .68rem;
+}
+.log-dismiss, .journal-reader .log-tools {
+    position: absolute;
+    z-index: 3;
+    right: 1rem;
+    margin: 0;
+}
+.log-dismiss { top: 1rem; }
+.journal-reader .log-dismiss button, .journal-reader .log-tools button {
+    display: grid;
+    place-items: center;
+    cursor: pointer;
+    border: 1px solid #ccdfe338;
+    border-radius: 3px;
+    color: #e1eaf0;
+    background: #041018ab;
+    min-width: 44px;
+    min-height: 44px;
+    font: inherit;
+    margin: 0;
+}
+.journal-reader .log-dismiss button { font-size: 1.47rem; padding: 0; }
+.journal-reader .log-tools {
+    display: flex;
+    gap: .5rem;
+    bottom: 1rem;
+}
+.journal-reader .log-tools button {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: .42rem;
+    font-size: .8rem;
+    letter-spacing: .14em;
+    padding: 0 .98rem;
+}
+.journal-reader [hidden], .journal-reader .log-tools button[hidden] { display: none; }
+.journal-reader button:hover { border-color: var(--log-signal); color: var(--log-signal); }
+/* Focus follows the existing left edge of the text, including keyboard scrolling. */
+.journal-reader .log-flow:focus-visible,
+.journal-reader .log-page:focus-visible { outline: none; }
+.journal-reader .log-flow:focus-visible,
+.journal-reader .log-page:focus-visible .log-flow {
+    border-left-color: #defd81;
+    box-shadow: -2px 0 var(--log-signal);
+}
+@media (forced-colors: active) {
+    .journal-reader .log-flow:focus-visible, .journal-reader .log-page:focus-visible {
+        outline: 2px solid Highlight;
+        outline-offset: -2px;
+    }
+}
+.journal-reader[data-stage="load"] .log-art { opacity: 0; }
+.journal-reader:not([data-stage="read"]) .log-page,
+.journal-reader:not([data-stage="read"])::before { opacity: 0; visibility: hidden; }
+.journal-reader.no-art .log-art { display: none; }
+.journal-reader.no-art .log-page { inset-inline: 12%; }
+
+@media (prefers-reduced-motion: no-preference) {
+    .journal-reader[data-stage="reveal"] .log-art { animation: log-reveal 1.8s cubic-bezier(.40,0,.35,1) both; }
+    .journal-reader[data-stage="read"] .log-page,
+    .journal-reader[data-stage="read"]::before { transition: opacity .85s ease-out; }
+    @keyframes log-reveal { from { opacity: 0; } to { opacity: 1; } }
+}
+
+/* Narrow screens scroll the portrait and the entire record together. */
+@media (max-width: 52rem), (max-aspect-ratio: 1/1), (max-height: 32rem) {
+    .journal-dialog.journal-reader {
+        width: min(36rem, calc(100vw - 1.25rem));
+        height: 92vh;
+        height: 92dvh;
+        aspect-ratio: auto;
+        --portrait: min(115vw, 39rem, 56vh);
+        --portrait: min(115vw, 39rem, 56dvh);
+        --cover-art: url('../assets/images/b147-log-001-portrait.webp');
+    }
+    .journal-reader::before { display: none; }
+    .journal-reader[data-stage="read"] .log-art,
+    .journal-reader[data-stage="reveal"] .log-art,
+    .journal-reader[data-stage="load"] .log-art {
+        inset: 0;
+        margin: auto;
+        object-fit: cover;
+        object-position: 60% 44%;
+    }
+    .journal-reader[data-stage="art"]::before {
+        display: block;
+        visibility: visible;
+        z-index: -1;
+        opacity: .36;
+        background: var(--cover-art) center / cover;
+        filter: blur(25px);
+    }
+    /* The portrait and the cover have different crops. Fade out the first
+       before the second becomes visible so the faces never overlap. */
+    .journal-reader[data-stage="read"] .log-art { opacity: 0; }
+    @media (prefers-reduced-motion: no-preference) {
+        .journal-reader[data-stage="read"] .log-art { transition: opacity .35s ease-in-out; }
+        .journal-reader[data-stage="read"] .log-page { transition-delay: .35s; }
+    }
+    .journal-reader .log-page {
+        display: block;
+        inset: 0;
+        background: linear-gradient(160deg,#233b4d 10%,#132533 78%,#0c1823);
+        overflow-y: auto;
+        overscroll-behavior: contain;
+        scrollbar-width: thin;
+        scrollbar-color: #bbd9e052 transparent;
+        padding: 0 clamp(1.1rem,5vw,2.25rem) 1.75rem;
+        isolation: isolate;
+    }
+    .log-page::before {
+        content: '';
+        position: absolute;
+        z-index: -1;
+        top: 0;
+        left: 0;
+        right: 0;
+        height: var(--portrait);
+        background: linear-gradient(transparent 65%,#11223163 80%,#203747 100%),
+                    var(--cover-art) 91% 52% / cover;
+        mask-image: linear-gradient(#000 80%, transparent);
+    }
+    .journal-reader .log-heading { margin-top: calc(var(--portrait) - 2.7rem); }
+    .journal-reader.no-art .log-page { inset: 0; }
+    .journal-reader.no-art .log-page::before { display: none; }
+    .journal-reader.no-art .log-heading { margin-top: 5rem; }
+    .log-heading h2 { font-size: clamp(.78rem,3.7vw,.98rem); letter-spacing: .1em; gap: .6em; }
+    .log-heading div { font-size: .67rem; }
+    .log-flow { padding: 0 0 0 .9rem; overflow: visible; font: 1rem/1.9 'Noto Sans SC','PingFang SC',sans-serif; }
+    .log-tail { font-size: .66rem; }
+    .log-page.more .log-tail::after { content: none; }
+    .log-dismiss { top: .6rem; right: .6rem; }
+    .journal-reader .log-tools { bottom: auto; top: .6rem; right: 3.8rem; gap: .4rem; }
+    .journal-reader .log-tools button { font-size: .76rem; padding: 0 .72rem; }
+    .journal-reader:not(.no-art) .log-page { scroll-padding-top: 4rem; }
+    .journal-reader[data-stage="read"] .log-page.past-cover ~ .log-dismiss::before {
+        content: '';
+        position: absolute;
+        z-index: -1;
+        top: -.6rem;
+        right: -.6rem;
+        width: 100vw;
+        height: 4.7rem;
+        background: linear-gradient(#0b151ff7 0%, #0b151ff7 76%, transparent);
+        pointer-events: none;
+    }
+    .journal-reader .log-tools { z-index: 4; }
+    @media (orientation: landscape) {
+        .journal-dialog.journal-reader {
+            --portrait: min(51vw, 19rem);
+            --cover-art: url('../assets/images/b147-log-001.webp');
+        }
+        .journal-reader[data-stage="reveal"] .log-art,
+        .journal-reader[data-stage="read"] .log-art { object-fit: contain; object-position: center; }
+    }
+}
+
+/* The three terminal controls share one baseline and divide the available width. */
+.dialogue-end-container {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: stretch;
+    gap: .5rem;
+    max-width: 46rem;
+    margin-inline: auto;
+    padding-inline: .25rem;
+    container-type: inline-size;
+}
+.dialogue-end-container > div { flex: 0 0 100%; margin: 0; }
+.dialogue-end-container .dialogue-end-status { margin-bottom: .7rem; }
+.dialogue-end-container .restart-btn {
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: 46px;
+    margin: 0;
+    padding: .65rem .15rem;
+    font: 400 .75rem/1.45 'JetBrains Mono','PingFang SC',monospace;
+    letter-spacing: .045em;
+    white-space: nowrap;
+    text-align: center;
+}
+.dialogue-end-container .restart-btn:focus-visible { outline-offset: -2px; }
+.dialogue-end-container .code-copy-status { font-size: .75rem; }
+@container (max-width: 36rem) {
+    .dialogue-end-container .restart-btn { font-size: clamp(.625rem, 3.3cqi, .75rem); letter-spacing: 0; }
+}
+@container (max-width: 18.5rem) {
+    .dialogue-end-container .restart-btn:lang(en) { padding-inline: 0; letter-spacing: -.04em; }
+}
+@container (max-width: 15rem) {
+    .dialogue-end-container .restart-btn { flex-basis: 100%; }
+}
+
+/* Share the full record. The artwork colours the space around the print. */
+.log-export {
+    position: absolute;
+    inset: 0;
+    z-index: 6;
+    display: grid;
+    grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+    grid-template-rows: minmax(0,1fr);
+    align-items: center;
+    isolation: isolate;
+    overflow: hidden;
+    background: #0c1922;
+    color: #ecf4f9;
+    font: .9rem/1.6 'Noto Sans SC','PingFang SC',sans-serif;
+}
+.log-export::before, .log-export::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+}
+.log-export::before {
+    background: url('../assets/images/b147-log-001-portrait.webp') center / cover;
+    filter: blur(28px) saturate(.75);
+    opacity: .6;
+}
+.log-export::after {
+    background: radial-gradient(ellipse at 12% 34%, #6b9fb14a, transparent 60%),
+                linear-gradient(115deg, #0b172030 32%, #07132094 75%, #06111ee3);
+}
+.log-export .poster-scroll {
+    grid-area: 1/1;
+    align-self: stretch;
+    padding: clamp(1.5rem, 3vw, 3rem) 7%;
+    scrollbar-width: thin;
+    scrollbar-color: #d4eaff59 transparent;
+    overflow: auto;
+    overscroll-behavior: contain;
+    outline-offset: -4px;
+}
+.poster-scroll img {
+    display: block;
+    width: min(100%, 29rem);
+    height: auto;
+    margin: auto;
+    border-radius: .45rem;
+    outline: 1px solid #e3f4ff2e;
+    box-shadow: 0 16px 52px #020c1666;
+}
+.log-export button,.log-export a {
+    color: #e1eef5;
+    font: inherit;
+    letter-spacing: .08em;
+    cursor: pointer;
+    min-height: 44px;
+    padding: 0 .95rem;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: .6em;
+    background: #0a162145;
+    border: 1px solid #d5eaff4f;
+    border-radius: 4px;
+    margin: 0;
+    text-decoration: none;
+}
+.log-export [data-back] {
+    position: absolute;
+    z-index: 1;
+    top: 6%;
+    left: 61%;
+    padding-inline: 0 .65rem;
+    background: none;
+    border: none;
+    font-size: .86rem;
+}
+.log-export [data-back]:hover { color: var(--primary); }
+.log-export footer {
+    grid-area: 1/2;
+    margin: 0 8% 0 12.25%;
+}
+.poster-title { margin-bottom: 1.6rem; }
+.poster-title div,.poster-title span {
+    font: .8rem/1.55 'JetBrains Mono', monospace;
+    letter-spacing: .18em;
+    color: #c4d7e0;
+}
+.poster-title b {
+    display: inline-block;
+    padding: .12rem .5rem;
+    margin-right: .45rem;
+    border-radius: 2px;
+    color: #0d1910;
+    background: var(--primary);
+    letter-spacing: .08em;
+}
+.poster-title h2 {
+    margin: 1.2rem 0 .65rem;
+    font-size: clamp(1.7rem,2.4vw,2.15rem);
+    line-height: 1.4;
+    font-weight: 400;
+    letter-spacing: .16em;
+}
+.poster-title span { letter-spacing: .1em; }
+.log-export [role=status] { color: #d1dfe8; font-size: .84rem; }
+.poster-actions { display: flex; flex-wrap: wrap; gap: .7rem; margin-top: 1.35rem; }
+.log-export a {
+    color: var(--primary);
+    border-color: #d1ff4da1;
+    background: #d1ff4d10;
+}
+.log-export a:hover { background: #d1ff4d22; }
+@media (max-width: 52rem), (max-aspect-ratio: 1/1), (max-height: 32rem) {
+    .log-export {
+        grid-template-columns: minmax(0,1fr);
+        grid-template-rows: minmax(0,1fr) auto;
+    }
+    .log-export .poster-scroll { padding: 0; }
+    .poster-scroll img { width: 100%; border-radius: 0; }
+    .log-export footer {
+        grid-area: 2/1;
+        margin: 0;
+        padding: .68rem .8rem .85rem;
+        text-align: center;
+        background: linear-gradient(145deg, #203544bf, #0a1927bf);
+        border-top: 1px solid #cfecf526;
+    }
+    .poster-actions { margin-top: .5rem; justify-content: center; gap: .45rem; }
+    .poster-actions > *, .log-export [data-back] {
+        position: static;
+        flex: 1 1 0;
+        max-width: 13rem;
+        font-size: clamp(.77rem, 3.5vw, .88rem);
+        letter-spacing: .035em;
+        padding: .25rem;
+        gap: .3rem;
+        white-space: nowrap;
+    }
+    .log-export [role=status] { font-size: .75rem; }
+    .log-export .poster-title { display: none; }
+    .log-export [data-back] { border: 1px solid transparent; }
+}
+@media (max-width: 23rem) {
+    .poster-actions svg { display: none; }
+}

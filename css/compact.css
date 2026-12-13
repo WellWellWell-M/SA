@@ -1,0 +1,129 @@
+/* C keeps the original palette and copy, with a mobile masthead and receiver. */
+@media (max-width:48rem) {
+  .main-container main, .content-card, #receiver .terminal-header > * { min-inline-size:0 }
+  #hero h1 {
+    display:grid;
+    grid-template-columns:minmax(0,1fr);
+    text-align:center;
+  }
+  #hero .glitch-text {
+    font-size:clamp(3.25rem,.5rem + 17vw,8rem);
+    line-height:1.16;
+    white-space:normal;
+  }
+  /* Fit the original animated Spanish overlays within the Chinese line. */
+  #hero .glitch-text::before,
+  #hero .glitch-text::after {
+    display:grid;
+    place-items:center;
+    font-size:clamp(1.25rem,.125rem + 6.25vw,3.125rem);
+    white-space:nowrap;
+  }
+  #receiver {
+    padding: .85rem .7rem .65rem;
+    margin-block-end: 1.5rem;
+  }
+  #receiver > .absolute { display:none }
+  #receiver .terminal-header {
+    flex-direction: row;
+    align-items:center;
+    flex-wrap:wrap;
+    gap:.5rem;
+    margin-block-end:.75rem;
+    padding-block-end:.7rem;
+  }
+  #receiver .terminal-header h2 {
+    font-size:1rem;
+    line-height:1.4;
+    letter-spacing:.055em !important;
+    text-wrap:balance;
+  }
+  #receiver .terminal-header .tag {
+    font-size:.75rem;
+    letter-spacing:.08em;
+    margin-inline-end:.25rem;
+    vertical-align:.05em;
+  }
+  #receiver .terminal-header .sub,
+  #receiver .terminal-header .flex > :first-child { display:none }
+  #chatbox {
+    overflow-anchor:none;
+    height: clamp(16rem, 53vh, 33rem);
+    height: clamp(16rem, 53dvh, 33rem);
+    max-height:max(7rem,calc(var(--visible-height, 100vh) - 9rem));
+    padding-inline-end:.15rem;
+    margin:0;
+    scrollbar-gutter:stable;
+    scroll-padding-block:.25rem;
+  }
+  #chatbox .message-row { margin-block-end:.9rem }
+  #chatbox .message-row:last-child { margin-block-end:0 }
+  #chatbox .message-meta {
+    color:#9da6be;
+    font-size:.75rem;
+    line-height:1.4;
+    gap:.3rem;
+    margin-block-end:.27rem;
+    overflow-wrap:anywhere;
+  }
+  .message-meta .text-xl { font-size:.87rem;line-height:1 }
+  #chatbox .message-bubble {
+    max-width:100%;
+    padding:.38rem .6rem;
+    line-height:1.5;
+  }
+  .message-sentinel .message-bubble { width:100% }
+  #chatbox .message-bubble p {
+    font-size:1rem;
+    line-height:1.58;
+    white-space:pre-wrap;
+    text-wrap:pretty;
+    overflow-wrap:anywhere;
+  }
+  #chatbox .tech-footer {
+    font-size:.75rem;
+    margin-block-start:.3rem;
+    line-height:1.35;
+    overflow-wrap:anywhere;
+  }
+  #chatbox .compact-chain { margin-block-end:0 }
+  #chatbox .compact-chain .message-bubble {
+    border-block-end:0;
+    padding-block-end:.08rem;
+  }
+  #chatbox .compact-chain .tech-footer,
+  #chatbox .compact-chain + .message-sentinel .message-meta { display:none }
+  #chatbox .pause .message-bubble { padding-block-start:.95rem }
+  #chatForm {
+    flex-direction:row;
+    align-items:center;
+    gap:.4rem;
+    padding:.17rem .28rem .17rem .58rem;
+    margin-block-start:.7rem;
+  }
+  #chatForm .input-prompt span {display:none}
+  #chatForm #userInput {
+    min-block-size:44px;
+    font-size:1rem;
+    flex:1 1 0;
+    margin:0;
+  }
+  #chatForm #sendBtn {
+    font-size:.875rem;
+    padding-inline:.6rem;
+    min-inline-size:44px;
+    min-block-size:44px;
+    white-space:normal;
+  }
+  #chatForm:focus-within {outline:1px solid var(--primary);outline-offset:3px}
+  #chatbox .tech-footer.signal-critical { animation:none; opacity:.88 }
+  .message-operator .tech-footer {display:none}
+  #chatbox .message-operator .message-meta {color:#b3c18c}
+}
+/* On short viewports reserve room for the one-line composer, not the header. */
+@media (max-width:48rem) and (max-height:30rem) {
+  #chatbox {
+    height:max(7rem,calc(100vh - 9rem));
+    height:max(7rem,calc(100dvh - 9rem));
+  }
+}
